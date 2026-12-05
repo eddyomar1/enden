@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "outDir": "../.test-build",
+    "rootDir": "../src/simulation"
+  },
+  "include": ["../src/simulation"]
+}

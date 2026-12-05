@@ -1,0 +1,167 @@
+import type { Habitat } from './terrain.ts'
+
+export type FaunaId = 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
+export type FloraId = 'heather' | 'fern' | 'eelgrass' | 'kelp' | 'seaflower'
+export type SpeciesId = FaunaId | FloraId
+export type Chromosome = [number, number, number, number]
+
+type Common = {
+  name: string
+  habitat: Habitat
+  color: string
+  maturity: number
+  lifespan: number
+  breedingInterval: number
+  fertility: number
+  baseline: Chromosome
+  observedGene: 1 | 2
+  genes: readonly string[]
+  descriptions: readonly string[]
+}
+
+export type GrazingDiet = { mode: 'herbivore'; preferred: FloraId; bite: number; nutrition: number }
+export type HuntingDiet = { mode: 'carnivore'; prey: readonly FaunaId[] }
+type Fauna = Common & { kind: 'fauna'; movement: number; diet: GrazingDiet | HuntingDiet }
+type Flora = Common & { kind: 'flora' } & (
+  { habitat: 'land' } | { habitat: 'sea'; depth: { min: number; max: number } }
+)
+
+const landHerbivoreGenes = {
+  genes: ['Constitución', 'Movilidad', 'Tolerancia al ámbar', 'Olfato'],
+  descriptions: [
+    'Influye en el tamaño y el costo de mantenerse activo.',
+    'Determina la distancia que puede recorrer en un día.',
+    'Acelera la eliminación del compuesto amargo.',
+    'Amplía el área en la que detecta alimento.',
+  ],
+}
+
+const seaHerbivoreGenes = {
+  genes: ['Constitución', 'Natación', 'Eficiencia digestiva', 'Percepción'],
+  descriptions: [
+    'Influye en el tamaño y el costo de mantenerse activo.',
+    'Determina la distancia que puede nadar en un día.',
+    'Aumenta la energía que obtiene de la vegetación marina.',
+    'Amplía el área en la que detecta alimento.',
+  ],
+}
+
+const predatorGenes = {
+  genes: ['Constitución', 'Movilidad', 'Destreza de caza', 'Percepción'],
+  descriptions: [
+    'Influye en el tamaño y el costo de mantenerse activo.',
+    'Determina la distancia que puede recorrer en un día.',
+    'Aumenta la probabilidad de capturar una presa cercana.',
+    'Amplía el área en la que detecta a sus presas.',
+  ],
+}
+
+const marinePlantGenes = {
+  genes: ['Crecimiento', 'Tolerancia térmica', 'Rebrote', 'Dispersión'],
+  descriptions: [
+    'Determina el ritmo de reposición de biomasa.',
+    'Reduce el efecto de los cambios de temperatura del mar.',
+    'Influye en la recuperación posterior al consumo.',
+    'Influye en la distancia a la que pueden establecerse sus descendientes.',
+  ],
+}
+
+export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
+  deer: {
+    name: 'Ciervo de bruma', kind: 'fauna', habitat: 'land', color: '#d6ed91', maturity: 25, lifespan: 150,
+    movement: 15, diet: { mode: 'herbivore', preferred: 'heather', bite: 0.106, nutrition: 143 },
+    breedingInterval: 30, fertility: 0.16, baseline: [0.64, 0.62, 0.55, 0.55], observedGene: 2,
+    ...landHerbivoreGenes,
+  },
+  hare: {
+    name: 'Liebre del junco', kind: 'fauna', habitat: 'land', color: '#efba84', maturity: 18, lifespan: 102,
+    movement: 21, diet: { mode: 'herbivore', preferred: 'fern', bite: 0.084, nutrition: 153 },
+    breedingInterval: 24, fertility: 0.22, baseline: [0.44, 0.72, 0.32, 0.64], observedGene: 2,
+    ...landHerbivoreGenes,
+  },
+  fox: {
+    name: 'Zorro serrano', kind: 'fauna', habitat: 'land', color: '#f7916b', maturity: 28, lifespan: 173,
+    movement: 24, diet: { mode: 'carnivore', prey: ['hare'] },
+    breedingInterval: 36, fertility: 0.15, baseline: [0.56, 0.72, 0.64, 0.64], observedGene: 2,
+    ...predatorGenes,
+  },
+  lynx: {
+    name: 'Lince de corona', kind: 'fauna', habitat: 'land', color: '#f3a8cf', maturity: 40, lifespan: 222,
+    movement: 23, diet: { mode: 'carnivore', prey: ['deer', 'fox', 'hare'] },
+    breedingInterval: 58, fertility: 0.06, baseline: [0.80, 0.70, 0.75, 0.67], observedGene: 2,
+    ...predatorGenes,
+  },
+  heather: {
+    name: 'Brezo ámbar', kind: 'flora', habitat: 'land', color: '#e3b66b', maturity: 23, lifespan: 270,
+    breedingInterval: 34, fertility: 0.1, baseline: [0.57, 0.56, 0.55, 0.60], observedGene: 1,
+    genes: ['Crecimiento', 'Defensa basal', 'Sensibilidad a mordidas', 'Dispersión'],
+    descriptions: [
+      'Determina el ritmo de reposición de hojas.',
+      'Influye en la concentración de compuesto amargo antes de una mordida.',
+      'Influye en la defensa que se activa después de una mordida.',
+      'Influye en la distancia a la que pueden llegar sus semillas.',
+    ],
+  },
+  fern: {
+    name: 'Helecho de agua', kind: 'flora', habitat: 'land', color: '#79d4ad', maturity: 16, lifespan: 178,
+    breedingInterval: 28, fertility: 0.1, baseline: [0.68, 0.50, 0.53, 0.55], observedGene: 2,
+    genes: ['Crecimiento', 'Retención de agua', 'Tolerancia al daño', 'Dispersión'],
+    descriptions: [
+      'Determina el ritmo de reposición de hojas.',
+      'Reduce el estrés causado por el suelo seco.',
+      'Influye en el rebrote posterior a una mordida.',
+      'Influye en la distancia a la que llegan las esporas.',
+    ],
+  },
+  surgeon: {
+    name: 'Pez cirujano celeste', kind: 'fauna', habitat: 'sea', color: '#8ee3fd', maturity: 18, lifespan: 123,
+    movement: 23, diet: { mode: 'herbivore', preferred: 'eelgrass', bite: 0.066, nutrition: 200 },
+    breedingInterval: 24, fertility: 0.24, baseline: [0.34, 0.76, 0.64, 0.68], observedGene: 2,
+    ...seaHerbivoreGenes,
+  },
+  turtle: {
+    name: 'Tortuga de marea', kind: 'fauna', habitat: 'sea', color: '#8ce9a5', maturity: 28, lifespan: 205,
+    movement: 16, diet: { mode: 'herbivore', preferred: 'kelp', bite: 0.087, nutrition: 172 },
+    breedingInterval: 35, fertility: 0.14, baseline: [0.72, 0.52, 0.68, 0.54], observedGene: 2,
+    ...seaHerbivoreGenes,
+  },
+  grouper: {
+    name: 'Mero de arrecife', kind: 'fauna', habitat: 'sea', color: '#f7ad68', maturity: 29, lifespan: 161,
+    movement: 23, diet: { mode: 'carnivore', prey: ['surgeon'] },
+    breedingInterval: 34, fertility: 0.18, baseline: [0.65, 0.62, 0.62, 0.64], observedGene: 2,
+    ...predatorGenes,
+  },
+  shark: {
+    name: 'Tiburón de plata', kind: 'fauna', habitat: 'sea', color: '#c5b9ff', maturity: 38, lifespan: 227,
+    movement: 29, diet: { mode: 'carnivore', prey: ['turtle', 'surgeon', 'grouper'] },
+    breedingInterval: 54, fertility: 0.08, baseline: [0.84, 0.75, 0.68, 0.75], observedGene: 2,
+    ...predatorGenes,
+  },
+  eelgrass: {
+    name: 'Hierba de marea', kind: 'flora', habitat: 'sea', color: '#a9db83', maturity: 17, lifespan: 185,
+    breedingInterval: 25, fertility: 0.15, baseline: [0.67, 0.55, 0.56, 0.60], observedGene: 2,
+    depth: { min: 0.02, max: 0.36 }, ...marinePlantGenes,
+  },
+  kelp: {
+    name: 'Cinta dorada', kind: 'flora', habitat: 'sea', color: '#f2d084', maturity: 23, lifespan: 233,
+    breedingInterval: 32, fertility: 0.12, baseline: [0.62, 0.52, 0.60, 0.60], observedGene: 2,
+    depth: { min: 0.12, max: 0.64 }, ...marinePlantGenes,
+  },
+  seaflower: {
+    name: 'Estrella salina', kind: 'flora', habitat: 'sea', color: '#e595b0', maturity: 20, lifespan: 198,
+    breedingInterval: 29, fertility: 0.13, baseline: [0.57, 0.70, 0.57, 0.68], observedGene: 2,
+    depth: { min: 0.27, max: 0.83 }, ...marinePlantGenes,
+  },
+}
+
+export const speciesIds = Object.keys(species) as SpeciesId[]
+export const habitatLabels: Record<Habitat, string> = { land: 'Tierra', sea: 'Mar' }
+
+export function isFauna(id: SpeciesId): id is FaunaId {
+  return species[id].kind === 'fauna'
+}
+
+export function isApex(id: FaunaId) {
+  const diet = species[id].diet
+  return diet.mode === 'carnivore' && diet.prey.some((prey) => species[prey].diet.mode === 'carnivore')
+}

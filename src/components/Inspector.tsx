@@ -1,0 +1,257 @@
+import { ArrowDownRight, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import { habitatLabels, isApex, species, speciesIds } from '../simulation/species.ts'
+import { ageOf, compoundOf, digestiveActivity, entityLabel, gene } from '../simulation/world.ts'
+import type { Entity, World } from '../simulation/world.ts'
+import { depthAt, zones } from '../simulation/terrain.ts'
+import { Portrait } from './Portrait.tsx'
+
+type Props = {
+  world: World
+  selected: number | null
+  onSelect: (id: number) => void
+  onFocus: (entity: Entity) => void
+  onEdit: (id: number, strand: 0 | 1, locus: number, value: number) => void
+}
+
+export function percent(value: number) {
+  return Math.round(value * 100) + ' %'
+}
+
+function Meter({ label, value, color }: { label: string; value: number; color?: string }) {
+  return (
+    <div className="meter">
+      <div><span>{label}</span><strong>{percent(value)}</strong></div>
+      <div className="meter-track"><i style={{ width: percent(value), backgroundColor: color }} /></div>
+    </div>
+  )
+}
+
+function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onSelect: Props['onSelect'] }) {
+  const contact = entity.contact && world.entities[entity.contact.id] ? entity.contact : null
+  const definition = species[entity.species]
+  const marine = definition.habitat === 'sea'
+  const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
+  const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
+    : contact?.kind === 'preyed' ? 'Depredador'
+      : entity.kind === 'fauna' ? 'Último alimento' : 'Última mordida'
+  return (
+    <>
+      <div className="meter-list">
+        {entity.kind === 'fauna' ? (
+          <>
+            <Meter label="Energía" value={Math.max(0, entity.energy / 100)} />
+            <Meter label={definition.genes[2]} value={gene(entity, 2)} color="#92bd8c" />
+            {!marine && diet?.mode === 'herbivore' && <Meter label="Carga de compuesto" value={entity.load} color="#d1a466" />}
+          </>
+        ) : (
+          <>
+            <Meter label="Biomasa" value={entity.biomass} />
+            <Meter label={entity.species === 'heather' ? 'Defensa activa' : definition.genes[2]} value={entity.species === 'heather' ? entity.defense : gene(entity, 2)} color="#92bd8c" />
+            {marine ? <Meter label="Profundidad relativa" value={depthAt(entity.x, entity.y)} color="#87c8d4" />
+              : <Meter label="Compuesto amargo" value={compoundOf(entity)} color="#d1a466" />}
+          </>
+        )}
+      </div>
+      <dl className="quick-facts">
+        <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
+        <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
+      </dl>
+      {diet && (marine || diet.mode === 'carnivore') && (
+        <p className="diet-summary">
+          <strong>{diet.mode === 'carnivore' ? 'Presas' : 'Planta preferida'}</strong>
+          {diet.mode === 'carnivore' ? diet.prey.map((id) => species[id].name).join(' · ') : species[diet.preferred].name}
+        </p>
+      )}
+      {contact ? (
+        <button className="contact-card" onClick={() => onSelect(contact.id)}>
+          <span>
+            <small>{contactLabel} · día {contact.day}</small>
+            <strong>{species[world.entities[contact.id].species].name}</strong>
+            {contact.kind === 'grazing' && <small>{entity.kind === 'fauna'
+              ? (marine ? '' : 'Dosis ' + percent(contact.dose) + ' · ') + 'digestión actual ' + percent(digestiveActivity(entity))
+              : 'Biomasa consumida · ' + percent(contact.amount)}</small>}
+          </span>
+          <ArrowDownRight size={17} />
+        </button>
+      ) : <p className="small-empty">Todavía no se registran interacciones.</p>}
+    </>
+  )
+}
+
+function organismRole(entity: Entity) {
+  const environment = species[entity.species].habitat
+  if (entity.kind === 'flora') return environment === 'sea' ? 'Flora marina' : 'Flora terrestre'
+  const diet = species[entity.species].diet
+  if (diet.mode === 'herbivore') return environment === 'sea' ? 'Herbívoro marino' : 'Herbívoro terrestre'
+  return isApex(entity.species) ? 'Depredador ápice' : 'Carnívoro'
+}
+
+function AlleleEditor({ entity, locus, save }: { entity: Entity; locus: number; save: Props['onEdit'] }) {
+  const [strand, setStrand] = useState<0 | 1>(0)
+  const [draft, setDraft] = useState(entity.genome[0][locus])
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    save(entity.id, strand, locus, draft)
+  }
+
+  return (
+    <form className="allele-editor" onSubmit={submit}>
+      <label className="field"><span>Cromosoma</span>
+        <select value={strand} onChange={(event) => {
+          const next = event.target.value === '1' ? 1 : 0
+          setStrand(next)
+          setDraft(entity.genome[next][locus])
+        }}><option value="0">A</option><option value="1">B</option></select>
+      </label>
+      <label className="field"><span>Valor del alelo · {percent(draft)}</span>
+        <input type="range" min="0" max="1" step="0.01" value={draft} onChange={(event) => setDraft(Number(event.target.value))} />
+      </label>
+      <button type="submit" className="quiet-button" disabled={entity.genome[strand][locus] === draft}>Aplicar alelo</button>
+    </form>
+  )
+}
+
+function Genotype({ world, entity, onSelect, onEdit }: {
+  world: World; entity: Entity; onSelect: Props['onSelect']; onEdit: Props['onEdit']
+}) {
+  const definition = species[entity.species]
+  const [editing, setEditing] = useState<number | null>(null)
+  return (
+    <div className="genotype">
+      <div className="chromosome-key">
+        <span><i /> Cromosoma A</span><span><i /> Cromosoma B</span>
+      </div>
+      {definition.genes.map((name, locus) => (
+        <details className="gene" key={name}>
+          <summary><span>{name}</span><strong>{percent(gene(entity, locus))}</strong></summary>
+          <p>{definition.descriptions[locus]}</p>
+          <div className="gene-alleles">
+            {entity.genome.map((strand, index) => (
+              <div key={index}>
+                <span>{index === 0 ? 'A' : 'B'} · {percent(strand[locus])}</span>
+                {entity.mutations[index].includes(locus) && <span className="mutation-label">Mutó al nacer</span>}
+                {entity.edits[index].includes(locus) && <span className="mutation-label">Editado en el laboratorio</span>}
+              </div>
+            ))}
+          </div>
+          {entity.died === null && (editing === locus ? (
+            <AlleleEditor entity={entity} locus={locus} save={(id, strand, position, value) => {
+              onEdit(id, strand, position, value)
+              setEditing(null)
+            }} />
+          ) : <button className="text-button allele-edit-toggle" type="button" onClick={() => setEditing(locus)}><Pencil size={12} />Editar alelo</button>)}
+        </details>
+      ))}
+      {entity.parents && (
+        <div className="gene-parents">
+          {entity.parents.map((id, index) => (
+            <button key={id} className="quiet-button" onClick={() => onSelect(id)}>
+              {index === 0 ? 'A' : 'B'} de {entityLabel(world.entities[id])}<ChevronRight size={13} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; onSelect: Props['onSelect'] }) {
+  const offspring = useMemo(
+    () => Object.values(world.entities).filter((candidate) => candidate.parents?.includes(entity.id)),
+    [world.entities, entity.id],
+  )
+  const parents = entity.parents?.map((id) => world.entities[id]) ?? []
+  return (
+    <div className="genealogy">
+      <div className="subheading">Progenitores</div>
+      {parents.length ? (
+        <div className="ancestor-row">
+          {parents.map((parent) => (
+            <button className="ancestor" key={parent.id} onClick={() => onSelect(parent.id)}>
+              <span>{entityLabel(parent)}</span>
+              <small>{parent.died === null ? 'Con vida' : 'Sin vida'} · gen. {parent.generation}</small>
+            </button>
+          ))}
+        </div>
+      ) : <p className="small-empty">Individuo fundador del ecosistema.</p>}
+      <div className="lineage-self"><i /><Dna size={14} /> {entityLabel(entity)} <i /></div>
+      <div className="subheading">Descendientes <span>{offspring.length}</span></div>
+      {offspring.length ? (
+        <div className="offspring">
+          {offspring.map((child) => <button className="quiet-button" key={child.id} onClick={() => onSelect(child.id)}>{entityLabel(child)}<ChevronRight size={12} /></button>)}
+        </div>
+      ) : <p className="small-empty">Aún no tiene descendencia directa.</p>}
+    </div>
+  )
+}
+
+export function Inspector({ world, selected, onSelect, onFocus, onEdit }: Props) {
+  const [tab, setTab] = useState<'Rasgos' | 'Genoma' | 'Linaje'>('Rasgos')
+  const entity = selected === null ? undefined : world.entities[selected]
+  const bySpecies = useMemo(() => world.active.filter((id) => world.entities[id].species === entity?.species), [world.active, world.entities, entity?.species])
+  const available = bySpecies.length ? bySpecies : world.active
+
+  function cycle(delta: number) {
+    if (!available.length) return
+    const index = entity ? available.indexOf(entity.id) : -1
+    onSelect(available[index < 0 ? (delta > 0 ? 0 : available.length - 1) : (index + delta + available.length) % available.length])
+  }
+
+  return (
+    <aside className="panel inspector" aria-labelledby="inspector-title">
+      <div className="inspector-top">
+        <div className="panel-title"><Crosshair size={16} /><h2 id="inspector-title">Inspector</h2></div>
+        <div className="inspector-nav">
+          <button className="icon-button" aria-label="Organismo anterior" title="Organismo anterior" disabled={!available.length} onClick={() => cycle(-1)}><ChevronLeft size={17} /></button>
+          <button className="icon-button" aria-label="Siguiente organismo" title="Siguiente organismo" disabled={!available.length} onClick={() => cycle(1)}><ChevronRight size={17} /></button>
+        </div>
+      </div>
+      {entity ? (
+        <>
+          <div className={'specimen-visual ' + species[entity.species].habitat}>
+            <Portrait entity={entity} />
+            <span className="specimen-id">{entityLabel(entity)}</span>
+            <span className={entity.died === null ? 'specimen-status alive' : 'specimen-status'}><i />{entity.died === null ? 'Con vida' : 'Sin vida'}</span>
+          </div>
+          <div className="specimen-title">
+            <div>
+              <h3>{species[entity.species].name}</h3>
+              <p>{organismRole(entity)} <span>·</span> {zones[entity.zone].name}</p>
+            </div>
+            <button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button>
+          </div>
+          <div className="inspector-tabs" aria-label="Detalles del organismo">
+            {(['Rasgos', 'Genoma', 'Linaje'] as const).map((title) => (
+              <button key={title} className={tab === title ? 'active' : ''} aria-pressed={tab === title} onClick={() => setTab(title)}>{title}</button>
+            ))}
+          </div>
+          <div className="inspector-content">
+            {tab === 'Rasgos' && <Traits world={world} entity={entity} onSelect={onSelect} />}
+            {tab === 'Genoma' && <Genotype key={entity.id} world={world} entity={entity} onSelect={onSelect} onEdit={onEdit} />}
+            {tab === 'Linaje' && <Genealogy world={world} entity={entity} onSelect={onSelect} />}
+          </div>
+          <label className="inspector-species">
+            <span>Explorar especie</span>
+            <select value={entity.species} onChange={(event) => {
+              const match = world.active.find((id) => world.entities[id].species === event.target.value)
+              if (match) onSelect(match)
+            }}>
+              {(['land', 'sea'] as const).map((habitat) => (
+                <optgroup key={habitat} label={habitatLabels[habitat]}>
+                  {speciesIds.filter((id) => species[id].habitat === habitat).map((id) => (
+                    <option key={id} value={id} disabled={id !== entity.species && !world.active.some((organism) => world.entities[organism].species === id)}>{species[id].name}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : (
+        <div className="empty-state"><Sprout size={23} /><p>Selecciona un organismo en el mapa o en Poblaciones.</p></div>
+      )}
+    </aside>
+  )
+}
