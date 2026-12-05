@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, ChartNoAxesCombined, Leaf, Plus, UsersRound } from 'lucide-react'
+import { ArrowUpRight, ChartNoAxesCombined, Leaf, Plus, UsersRound } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, species, speciesIds } from '../simulation/species.ts'
@@ -7,6 +7,7 @@ import { entityLabel } from '../simulation/world.ts'
 import type { Census, Reading, Sample, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
+import { adultSize, formatLength, formatMass } from '../simulation/scale.ts'
 import { percent } from './Inspector.tsx'
 
 type ZoneFilter = 'all' | ZoneId
@@ -20,81 +21,6 @@ const metricLabels: Record<Metric, string> = {
 
 function seriesAt(sample: Sample, zone: ZoneFilter): Census {
   return zone === 'all' ? sample.all : sample.zones[zone]
-}
-
-function Sparkline({ history, id }: { history: Sample[]; id: SpeciesId }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const ctx = ref.current?.getContext('2d')
-    if (!ctx) return
-    const values = history.slice(-38).map((sample) => sample.all[id].count)
-    if (values.length < 2) return
-    const low = Math.min(...values) - 2
-    const high = Math.max(...values) + 2
-    ctx.setTransform(2, 0, 0, 2, 0, 0)
-    ctx.clearRect(0, 0, 80, 33)
-    ctx.beginPath()
-    values.forEach((value, index) => {
-      const x = 2 + index / (values.length - 1) * 76
-      const y = 31 - (value - low) / (high - low) * 28
-      if (index === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    })
-    ctx.strokeStyle = species[id].color
-    ctx.lineWidth = 1.15
-    ctx.stroke()
-    ctx.lineTo(78, 33)
-    ctx.lineTo(2, 33)
-    ctx.closePath()
-    const wash = ctx.createLinearGradient(0, 2, 0, 34)
-    wash.addColorStop(0, species[id].color + '4f')
-    wash.addColorStop(1, species[id].color + '00')
-    ctx.fillStyle = wash
-    ctx.fill()
-  }, [history, id])
-  return <canvas ref={ref} className="sparkline" width={160} height={66} aria-hidden="true" />
-}
-
-export function SpeciesCards({ world, onOpen }: { world: World; onOpen: (id: SpeciesId) => void }) {
-  const current = world.history.at(-1)!
-  const earlier = world.history.at(-8) ?? world.history[0]
-  return (
-    <section className="species-overview" aria-labelledby="overview-title">
-      <div className="section-heading">
-        <h2 id="overview-title">Pulso del ecosistema</h2>
-        <button className="text-button" onClick={() => onOpen('deer')}>Ver poblaciones <ArrowRight size={15} /></button>
-      </div>
-      {(['land', 'sea'] as const).map((habitat) => (
-        <div className="population-habitat" key={habitat}>
-          <h3>{habitatLabels[habitat]}</h3>
-          <div className="species-cards">
-          {speciesIds.filter((id) => species[id].habitat === habitat).map((id) => {
-          const definition = species[id]
-          const count = current.all[id].count
-          const delta = count - earlier.all[id].count
-          return (
-            <button className="species-card" key={id} onClick={() => onOpen(id)} aria-label={'Ver población de ' + definition.name}>
-              <div className="species-card-label">
-                <i className={'legend-dot ' + definition.kind} style={{ background: definition.color }} />
-                <span>{definition.name}</span>
-                <ArrowUpRight className="species-link" size={14} />
-              </div>
-              <div className="species-card-values">
-                <strong>{count}</strong>
-                <span className={delta < 0 ? 'trend decline' : 'trend'} title="Cambio en los últimos siete días">
-                  {delta < 0 ? <ArrowDownRight size={13} /> : delta > 0 ? <ArrowUpRight size={13} /> : null}
-                  {delta > 0 ? '+' : ''}{delta}
-                </span>
-                <Sparkline history={world.history} id={id} />
-              </div>
-            </button>
-          )
-          })}
-          </div>
-        </div>
-      ))}
-    </section>
-  )
 }
 
 function HistoryChart({ samples, zone, metric, focus, day }: {
@@ -199,6 +125,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
   const day = Math.max(oldest, historicalDay ?? world.day)
   const sample = samples.find((item) => item.day === day) ?? samples.at(-1)!
   const view = seriesAt(sample, zone)
+  const lastWeek = seriesAt(samples.find((item) => item.day === sample.day - 7) ?? samples[0], zone)
   const visibleSpecies = speciesIds.filter((id) => zone === 'all' || species[id].habitat === zones[zone].habitat)
   const organisms = useMemo(() => world.active.filter((id) => {
     const entity = world.entities[id]
@@ -245,14 +172,19 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             <button className="text-button" type="button" onClick={() => setHistoricalDay(null)}>Hoy</button>
           </div>
           <div className="population-readings">
-            {visibleSpecies.map((id) => (
+            {visibleSpecies.map((id) => {
+              const variation = view[id].count - lastWeek[id].count
+              return (
               <button key={id} aria-pressed={id === selectedSpecies} onClick={() => onSpecies(id)}
                 title={activeMetric === 'trait' ? species[id].genes[species[id].observedGene] : undefined}>
                 <i className={'legend-dot ' + species[id].kind} style={{ background: species[id].color }} />
                 <span>{species[id].name}</span>
                 <strong>{activeMetric === 'count' ? view[id].count : view[id].count ? percent(view[id][activeMetric]) : '—'}</strong>
+                {activeMetric === 'count' && <small className={'population-delta' + (variation < 0 ? ' decline' : '')}
+                  title="Variación en hasta siete días">{variation > 0 ? '+' : ''}{variation}</small>}
               </button>
-            ))}
+              )
+            })}
           </div>
           <p className="field-hint">
             {activeMetric === 'trait' && (species[selectedSpecies].name + ' · ' + species[selectedSpecies].genes[species[selectedSpecies].observedGene] + ' en promedio.')}
@@ -265,6 +197,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           <div className="panel-title"><UsersRound size={18} /><h2>{species[selectedSpecies].name}</h2></div>
         </div>
         <div className="data-content">
+          <dl className="quick-facts population-size"><div><dt>Masa promedio adulta</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>Tamaño adulto promedio</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
           {organisms.length ? (
             <div className="organism-list" aria-label="Organismos vivos">

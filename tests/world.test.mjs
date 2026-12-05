@@ -1,23 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  advanceWorld, compoundOf, createWorld, introduce, setAllele, setClimate, setCrossing,
+  advanceWorld, compoundOf, createWorld, introduce, mobility, offspringDispersalKm, setAllele, setClimate, setCrossing,
 } from '../.test-build/world.js'
 import { species, speciesIds } from '../.test-build/species.js'
-import { KM_PER_UNIT, onLand, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH } from '../.test-build/terrain.js'
+import { adultSize, individualSize, PLANET_RADIUS_KM } from '../.test-build/scale.js'
+import { applyUpdate, reduce, updateFrom } from '../.test-build/lab.js'
+import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
+import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH } from '../.test-build/terrain.js'
 
 test('la semilla y las intervenciones determinan la partida, sin depender del tamaño de cada avance', () => {
   const world = createWorld()
   const largerStep = advanceWorld(world, 12)
   const smallerSteps = advanceWorld(advanceWorld(createWorld(), 7), 5)
   assert.deepEqual(largerStep, smallerSteps)
-  assert.equal(world.day, 18)
-  assert.equal(world.history.at(-1).day, 18)
+  assert.equal(world.day, 0)
+  assert.equal(world.history.at(-1).day, 0)
   assert.notDeepEqual(largerStep, advanceWorld(createWorld(907), 12))
 })
 
 test('plantas y animales conservan sus progenitores y los alelos heredados', () => {
-  const world = createWorld()
+  const world = advanceWorld(createWorld(), 20)
   const offspring = Object.values(world.entities).filter((entity) => entity.parents)
   assert(offspring.some((entity) => entity.kind === 'flora'))
   assert(offspring.some((entity) => entity.kind === 'fauna'))
@@ -80,18 +83,23 @@ test('una edición de alelo conserva el genoma de la referencia y registra el ca
   assert.equal(edited.history.length, start.history.length)
 })
 
-test('cerrar el paso devuelve a tierra a los caminantes y conserva los organismos marinos', () => {
+test('cerrar el paso no teletransporta a los caminantes y pueden terminar la travesía', () => {
   const initial = createWorld()
-  const open = advanceWorld(setCrossing(initial, true), 70)
-  assert(open.events.some((event) => event.text.includes('cruzó hacia')))
+  const walkerId = initial.active.find((id) => initial.entities[id].species === 'fox')
+  const seaId = initial.active.find((id) => initial.entities[id].species === 'turtle')
+  const x = 620
+  const y = crossingY(x)
+  initial.entities[walkerId] = { ...initial.entities[walkerId], x, y, energy: 100, destination: 'island' }
+  assert(!onLand(x, y))
+  const open = setCrossing(initial, true)
   const closed = setCrossing(open, false)
   assert(!closed.crossingOpen)
-  for (const id of closed.active) {
-    const entity = closed.entities[id]
-    const land = species[entity.species].habitat === 'land'
-    assert.equal(onLand(entity.x, entity.y), land)
-    if (!land) assert.equal(entity, open.entities[id])
-  }
+  assert.equal(closed.entities[walkerId].x, x)
+  assert.equal(closed.entities[walkerId].y, y)
+  assert.equal(closed.entities[seaId], open.entities[seaId])
+  const advanced = advanceWorld(closed, 1).entities[walkerId]
+  assert(advanced.x < x)
+  assert(advanced.traveledTodayKm <= mobility({ ...closed, day: closed.day + 1 }, closed.entities[walkerId]).kmPerDay + 1e-8)
 })
 
 test('los fundadores se incorporan a la zona elegida sin avanzar el reloj', () => {
@@ -139,6 +147,7 @@ test('las trece especies comienzan en su hábitat y la introducción respeta tie
   for (const id of world.active) {
     const entity = world.entities[id]
     assert(withinWorld(entity.x, entity.y))
+    assert(distanceKm(entity, foundingRegion) <= foundingRegion.radiusKm)
     assert.equal(onLand(entity.x, entity.y), species[entity.species].habitat === 'land')
   }
   assert.equal(introduce(world, 'turtle', 'nacre', 2), world)
@@ -156,4 +165,68 @@ test('la simulación registra depredación entre zorro y lince, y caza y herbivo
     && ['grouper', 'shark'].includes(world.entities[entity.contact.id].species)))
   assert(organisms.some((entity) => entity.kind === 'flora' && species[entity.species].habitat === 'sea'
     && entity.contact?.kind === 'grazing'))
+})
+
+
+test('la escala esférica y las referencias corporales cubren todas las especies', () => {
+  assert(Math.abs(4 * Math.PI * PLANET_RADIUS_KM ** 2 - WORLD_AREA_KM2) < 0.001)
+  assert.equal(wrapLongitude(-2), WORLD_WIDTH - 2)
+  assert.equal(longitudeDelta(WORLD_WIDTH - 2, 3), 5)
+  assert.equal(longitudeDelta(3, WORLD_WIDTH - 2), -5)
+  assert(speciesIds.every((id) => adultSize[id].massKg > 0 && adultSize[id].lengthM > 0))
+  const world = createWorld()
+  const specimen = world.entities[world.active[0]]
+  const newborn = { ...specimen, born: world.day }
+  assert(individualSize(world, newborn).massKg < individualSize(world, specimen).massKg)
+})
+
+test('las actualizaciones del worker reconstruyen el mundo y la referencia conserva su día', () => {
+  const world = advanceWorld(createWorld(), 20)
+  const start = { world, reference: null, forkDay: null, release: null }
+  const initial = applyUpdate(structuredClone(updateFrom(start)), undefined)
+  assert.deepEqual(initial, world)
+  const fork = reduce(start, { type: 'fork' })
+  const next = reduce(fork, { type: 'advance', days: 3 })
+  const delta = structuredClone(updateFrom(next, fork))
+  assert(delta.entities.length < Object.keys(next.world.entities).length)
+  assert.deepEqual(applyUpdate(delta, initial), next.world)
+  assert.equal(delta.reference.history[0].day, next.world.day)
+})
+
+
+test('el presupuesto diario limita los desplazamientos sobre la esfera y la colonia se dispersa', () => {
+  const start = createWorld()
+  let world = start
+  for (let day = 0; day < 21; day++) {
+    const next = advanceWorld(world, 1)
+    const movementDay = { ...world, day: next.day }
+    for (const id of world.active) {
+      const prior = world.entities[id]
+      const entity = next.entities[id]
+      if (entity.kind === 'flora') {
+        assert.equal(entity.x, prior.x)
+        assert.equal(entity.y, prior.y)
+        continue
+      }
+      assert(entity.traveledTodayKm <= mobility(movementDay, prior).kmPerDay + 1e-8)
+      assert(Math.abs(distanceKm(prior, entity) - entity.traveledTodayKm) < 1e-8)
+      assert(Math.abs(entity.traveledTotalKm - prior.traveledTotalKm - entity.traveledTodayKm) < 1e-8)
+    }
+    world = next
+  }
+  assert(world.active.some((id) => distanceKm(world.entities[id], foundingRegion) > foundingRegion.radiusKm))
+  const offspring = Object.values(world.entities).filter((entity) => entity.kind === 'flora' && entity.parents)
+  assert(offspring.some((entity) => distanceKm(entity, world.entities[entity.parents[0]]) > 0))
+  assert(offspring.every((entity) => {
+    const parent = world.entities[entity.parents[0]]
+    return distanceKm(entity, parent) <= offspringDispersalKm(parent) * 4 + 1e-8
+  }))
+})
+
+test('las rutas esféricas cruzan el meridiano y mantienen la distancia solicitada', () => {
+  const start = { x: WORLD_WIDTH - 1, y: WORLD_HEIGHT / 2 }
+  const destination = destinationAt(start, Math.PI / 2, 12)
+  assert(destination.x < 20)
+  assert(Math.abs(distanceKm(start, destination) - 12) < 1e-7)
+  assert(Math.abs(bearingTo(start, destination) - Math.PI / 2) < 1e-7)
 })

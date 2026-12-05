@@ -21,7 +21,7 @@ type Common = {
 
 export type GrazingDiet = { mode: 'herbivore'; preferred: FloraId; bite: number; nutrition: number }
 export type HuntingDiet = { mode: 'carnivore'; prey: readonly FaunaId[] }
-type Fauna = Common & { kind: 'fauna'; movement: number; diet: GrazingDiet | HuntingDiet }
+type Fauna = Common & { kind: 'fauna'; movement: { kmPerHour: number; hoursPerDay: number }; diet: GrazingDiet | HuntingDiet }
 type Flora = Common & { kind: 'flora' } & (
   { habitat: 'land' } | { habitat: 'sea'; depth: { min: number; max: number } }
 )
@@ -69,25 +69,25 @@ const marinePlantGenes = {
 export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   deer: {
     name: 'Ciervo de bruma', kind: 'fauna', habitat: 'land', color: '#d6ed91', maturity: 25, lifespan: 150,
-    movement: 15, diet: { mode: 'herbivore', preferred: 'heather', bite: 0.106, nutrition: 143 },
+    movement: { kmPerHour: 2.6, hoursPerDay: 3 }, diet: { mode: 'herbivore', preferred: 'heather', bite: 0.106, nutrition: 143 },
     breedingInterval: 30, fertility: 0.16, baseline: [0.64, 0.62, 0.55, 0.55], observedGene: 2,
     ...landHerbivoreGenes,
   },
   hare: {
     name: 'Liebre del junco', kind: 'fauna', habitat: 'land', color: '#efba84', maturity: 18, lifespan: 102,
-    movement: 21, diet: { mode: 'herbivore', preferred: 'fern', bite: 0.084, nutrition: 153 },
+    movement: { kmPerHour: 1.8, hoursPerDay: 1.5 }, diet: { mode: 'herbivore', preferred: 'fern', bite: 0.084, nutrition: 153 },
     breedingInterval: 24, fertility: 0.22, baseline: [0.44, 0.72, 0.32, 0.64], observedGene: 2,
     ...landHerbivoreGenes,
   },
   fox: {
     name: 'Zorro serrano', kind: 'fauna', habitat: 'land', color: '#f7916b', maturity: 28, lifespan: 173,
-    movement: 24, diet: { mode: 'carnivore', prey: ['hare'] },
+    movement: { kmPerHour: 3.4, hoursPerDay: 3 }, diet: { mode: 'carnivore', prey: ['hare'] },
     breedingInterval: 36, fertility: 0.15, baseline: [0.56, 0.72, 0.64, 0.64], observedGene: 2,
     ...predatorGenes,
   },
   lynx: {
     name: 'Lince de corona', kind: 'fauna', habitat: 'land', color: '#f3a8cf', maturity: 40, lifespan: 222,
-    movement: 23, diet: { mode: 'carnivore', prey: ['deer', 'fox', 'hare'] },
+    movement: { kmPerHour: 3.0, hoursPerDay: 3 }, diet: { mode: 'carnivore', prey: ['deer', 'fox', 'hare'] },
     breedingInterval: 58, fertility: 0.06, baseline: [0.80, 0.70, 0.75, 0.67], observedGene: 2,
     ...predatorGenes,
   },
@@ -115,25 +115,25 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   },
   surgeon: {
     name: 'Pez cirujano celeste', kind: 'fauna', habitat: 'sea', color: '#8ee3fd', maturity: 18, lifespan: 123,
-    movement: 23, diet: { mode: 'herbivore', preferred: 'eelgrass', bite: 0.066, nutrition: 200 },
+    movement: { kmPerHour: 0.52, hoursPerDay: 3 }, diet: { mode: 'herbivore', preferred: 'eelgrass', bite: 0.066, nutrition: 200 },
     breedingInterval: 24, fertility: 0.24, baseline: [0.34, 0.76, 0.64, 0.68], observedGene: 2,
     ...seaHerbivoreGenes,
   },
   turtle: {
     name: 'Tortuga de marea', kind: 'fauna', habitat: 'sea', color: '#8ce9a5', maturity: 28, lifespan: 205,
-    movement: 16, diet: { mode: 'herbivore', preferred: 'kelp', bite: 0.087, nutrition: 172 },
+    movement: { kmPerHour: 1.5, hoursPerDay: 5 }, diet: { mode: 'herbivore', preferred: 'kelp', bite: 0.087, nutrition: 172 },
     breedingInterval: 35, fertility: 0.14, baseline: [0.72, 0.52, 0.68, 0.54], observedGene: 2,
     ...seaHerbivoreGenes,
   },
   grouper: {
     name: 'Mero de arrecife', kind: 'fauna', habitat: 'sea', color: '#f7ad68', maturity: 29, lifespan: 161,
-    movement: 23, diet: { mode: 'carnivore', prey: ['surgeon'] },
+    movement: { kmPerHour: 0.84, hoursPerDay: 3 }, diet: { mode: 'carnivore', prey: ['surgeon'] },
     breedingInterval: 34, fertility: 0.18, baseline: [0.65, 0.62, 0.62, 0.64], observedGene: 2,
     ...predatorGenes,
   },
   shark: {
     name: 'Tiburón de plata', kind: 'fauna', habitat: 'sea', color: '#c5b9ff', maturity: 38, lifespan: 227,
-    movement: 29, diet: { mode: 'carnivore', prey: ['turtle', 'surgeon', 'grouper'] },
+    movement: { kmPerHour: 3.2, hoursPerDay: 6 }, diet: { mode: 'carnivore', prey: ['turtle', 'surgeon', 'grouper'] },
     breedingInterval: 54, fertility: 0.08, baseline: [0.84, 0.75, 0.68, 0.75], observedGene: 2,
     ...predatorGenes,
   },

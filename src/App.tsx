@@ -1,75 +1,24 @@
 import {
-  Activity, BookOpen, ChartNoAxesCombined, CircleHelp, FastForward, GitFork, Pause, Play,
-  SkipForward, SlidersHorizontal, Sprout, Sun,
+  BookOpen, ChartNoAxesCombined, CircleHelp, FastForward, GitFork, Pause, Play,
+  SkipForward, SlidersHorizontal, Sprout, Sun, Crosshair,
 } from 'lucide-react'
-import { useEffect, useReducer, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EcosystemMap } from './components/Map.tsx'
 import { Inspector } from './components/Inspector.tsx'
-import { Populations, SpeciesCards } from './components/Population.tsx'
+import { Populations } from './components/Population.tsx'
 import { Journal } from './components/Journal.tsx'
 import { Environment, Experiment, Guide, Modal, Restart } from './components/Dialogs.tsx'
 import { fitCamera } from './components/atlas.ts'
-import { advanceWorld, createWorld, DAYS_PER_SEASON, DEFAULT_SEED, introduce, seasonOf, setAllele, setClimate, setCrossing, setMutationRate } from './simulation/world.ts'
-import type { Climate, Entity, World } from './simulation/world.ts'
+import { seasonOf } from './simulation/world.ts'
+import type { Entity, World } from './simulation/world.ts'
 import type { SpeciesId } from './simulation/species.ts'
-import type { ZoneId } from './simulation/terrain.ts'
+import { applyUpdate } from './simulation/lab.ts'
+import type { Action, LabUpdate } from './simulation/lab.ts'
 
-type Lab = { world: World; reference: World | null; forkDay: number | null; release: { species: SpeciesId; count: number } | null }
-type Action =
-  | { type: 'advance'; days: number }
-  | { type: 'environment'; zone: ZoneId; climate: Climate; mutation: number }
-  | { type: 'connect'; open: boolean }
-  | { type: 'allele'; id: number; strand: 0 | 1; locus: number; value: number }
-  | { type: 'introduce'; species: SpeciesId; zone: ZoneId; count: number }
-  | { type: 'fork' }
-  | { type: 'discard' }
-  | { type: 'reset'; world: World }
-
-function reduce(lab: Lab, action: Action): Lab {
-  const world = lab.world
-  switch (action.type) {
-    case 'advance':
-      return {
-        ...lab, world: advanceWorld(world, action.days),
-        reference: lab.reference ? advanceWorld(lab.reference, action.days) : null,
-      }
-    case 'environment':
-      return { ...lab, world: setMutationRate(setClimate(world, action.zone, action.climate), action.mutation) }
-    case 'connect':
-      return { ...lab, world: setCrossing(world, action.open) }
-    case 'allele':
-      return { ...lab, world: setAllele(world, action.id, action.strand, action.locus, action.value) }
-    case 'introduce': {
-      const next = introduce(world, action.species, action.zone, action.count)
-      return { ...lab, world: next, release: { species: action.species, count: next.active.length - world.active.length } }
-    }
-    case 'fork':
-      return lab.reference ? lab : { ...lab, reference: world, forkDay: world.day }
-    case 'discard':
-      return { ...lab, reference: null, forkDay: null }
-    case 'reset':
-      return { world: action.world, reference: null, forkDay: null, release: null }
-  }
-}
-
-const views = [
-  { id: 'simulation', title: 'Simulación', icon: Activity },
-  { id: 'populations', title: 'Poblaciones', icon: ChartNoAxesCombined },
-  { id: 'journal', title: 'Bitácora', icon: BookOpen },
-] as const
-type View = (typeof views)[number]['id']
-type Dialog = 'environment' | 'experiment' | 'guide' | 'reset'
-
-const headings: Record<View, { title: string; description: string }> = {
-  simulation: { title: 'Archipiélago de Enden', description: 'Selecciona un animal o una planta para explorar su historia.' },
-  populations: { title: 'Poblaciones', description: 'Consulta cómo cambian las especies a lo largo de los días.' },
-  journal: { title: 'Bitácora', description: 'Consulta nacimientos, interacciones e intervenciones en el mundo.' },
-}
+type Dialog = 'populations' | 'journal' | 'environment' | 'experiment' | 'guide' | 'reset'
 const dialogTitles: Record<Dialog, string> = {
-  environment: 'Controles del entorno',
-  experiment: 'Comparar futuros',
-  guide: 'Guía de campo',
-  reset: 'Nuevo mundo',
+  populations: 'Poblaciones', journal: 'Bitácora', environment: 'Entorno del planeta',
+  experiment: 'Comparar futuros', guide: 'Guía de campo', reset: 'Nuevo mundo',
 }
 
 function initialSelection(world: World) {
@@ -109,23 +58,41 @@ function Timeline({ day, running, speed, toggle, changeSpeed, step, nextSeason }
 }
 
 export default function App() {
-  const [lab, dispatch] = useReducer(reduce, DEFAULT_SEED, (seed) => ({ world: createWorld(seed), reference: null, forkDay: null, release: null }))
-  const { world, reference, forkDay, release } = lab
-  const [view, setView] = useState<View>('simulation')
+  const [lab, setLab] = useState<(Omit<LabUpdate, 'world'> & { world: World }) | null>(null)
+  const worker = useRef<Worker>(null)
+  const pending = useRef(0)
+  const [loadError, setLoadError] = useState(false)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [running, setRunning] = useState(false)
   const [speed, setSpeed] = useState(1)
-  const [selected, setSelected] = useState(() => initialSelection(world))
+  const [selected, setSelected] = useState<number | null>(null)
+  const [inspectorOpen, setInspectorOpen] = useState(false)
+  const [following, setFollowing] = useState(false)
   const [camera, setCamera] = useState(fitCamera)
   const [selectedSpecies, setSelectedSpecies] = useState<SpeciesId>('deer')
-  const heading = headings[view]
-  const notice = release?.species === selectedSpecies
-    ? release.count > 0 ? 'Se introdujeron ' + release.count + ' individuos.' : 'El ecosistema alcanzó la capacidad de este grupo.'
-    : ''
+
+  function dispatch(action: Action) {
+    if (!worker.current) return
+    pending.current++
+    worker.current.postMessage(action)
+  }
+
+  useEffect(() => {
+    const engine = new Worker(new URL('./simulation/lab.worker.ts', import.meta.url), { type: 'module' })
+    worker.current = engine
+    engine.onmessage = ({ data }: MessageEvent<LabUpdate>) => {
+      pending.current = Math.max(0, pending.current - 1)
+      setLab((previous) => ({ ...data, world: applyUpdate(data, previous?.world) }))
+    }
+    engine.onerror = () => { setRunning(false); setLoadError(true) }
+    return () => { engine.terminate(); worker.current = null; pending.current = 0 }
+  }, [])
 
   useEffect(() => {
     if (!running) return
-    const handle = window.setInterval(() => dispatch({ type: 'advance', days: speed }), 650)
+    const handle = window.setInterval(() => {
+      if (pending.current === 0) dispatch({ type: 'advance', days: speed })
+    }, 650)
     return () => window.clearInterval(handle)
   }, [running, speed])
 
@@ -140,100 +107,101 @@ export default function App() {
     return () => window.removeEventListener('keydown', shortcut)
   }, [dialog])
 
+  const target = selected === null ? undefined : lab?.world.entities[selected]
+  useEffect(() => {
+    if (!following || !target || target.died !== null) return
+    setCamera((previous) => ({ ...previous, center: { x: target.x, y: target.y } }))
+  }, [following, target])
+
+  if (!lab) return <main className="planet-loading" role="status">{loadError ? 'No se pudo iniciar la simulación.' : 'Preparando el planeta…'}</main>
+  const { world, reference, forkDay, release } = lab
+  const notice = release?.species === selectedSpecies
+    ? release.count > 0 ? 'Se introdujeron ' + release.count + ' individuos.' : 'El ecosistema alcanzó la capacidad de este grupo.'
+    : ''
+
   function advance(days: number) {
     setRunning(false)
     dispatch({ type: 'advance', days })
   }
 
-  function inspect(id: number) {
-    setSelected(id)
-    setCamera(fitCamera)
-    setView('simulation')
-  }
-
-  function openPopulations(id: SpeciesId) {
-    setSelectedSpecies(id)
-    setView('populations')
-  }
-
   function focus(entity: Entity) {
-    setCamera({ center: { x: entity.x, y: entity.y }, scale: 1.75 })
+    setCamera({ center: { x: entity.x, y: entity.y }, scale: Math.max(12, camera.scale) })
+  }
+
+  function inspect(id: number, center = false) {
+    setSelected(id)
+    setFollowing(false)
+    setInspectorOpen(true)
+    setDialog(null)
+    const entity = world.entities[id]
+    if (center && entity?.died === null) focus(entity)
+  }
+
+  function openInspector() {
+    if (inspectorOpen) {
+      setInspectorOpen(false)
+      setFollowing(false)
+      return
+    }
+    const id = selected ?? initialSelection(world)
+    if (id !== null) inspect(id, true)
   }
 
   function reset(seed: number) {
-    const next = createWorld(seed)
-    dispatch({ type: 'reset', world: next })
+    dispatch({ type: 'reset', seed })
     setRunning(false)
     setSpeed(1)
     setCamera(fitCamera)
-    setSelected(initialSelection(next))
+    setSelected(null)
+    setFollowing(false)
     setSelectedSpecies('deer')
-    setView('simulation')
+    setInspectorOpen(false)
     setDialog(null)
   }
 
-  const timeline = <Timeline day={world.day} running={running} speed={speed} toggle={() => setRunning((value) => !value)}
-    changeSpeed={setSpeed} step={() => advance(1)} nextSeason={() => advance(DAYS_PER_SEASON - world.day % DAYS_PER_SEASON)} />
-
   return (
-    <div className="app-shell">
+    <div className="app-shell globe-shell">
       <header className="site-header">
         <div className="header-wrap">
-          <button className="brand" onClick={() => setView('simulation')} aria-label="Enden, ir a la simulación">
+          <button className="brand" onClick={() => { setFollowing(false); setCamera(fitCamera) }} aria-label="Enden, volver a la órbita">
             <span className="brand-icon"><Sprout size={23} strokeWidth={1.75} /></span>
             <span>enden<span className="brand-period">.</span></span>
           </button>
-          <nav className="main-nav" aria-label="Vistas del laboratorio">
-            {views.map(({ id, title, icon: Icon }) => (
-              <button key={id} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
-                <Icon size={16} /><span>{title}</span>
-              </button>
-            ))}
+          <nav className="main-nav" aria-label="Ventanas del laboratorio">
+            <button aria-pressed={inspectorOpen} onClick={openInspector}><Crosshair size={16} /><span>Organismos</span></button>
+            <button onClick={() => setDialog('populations')}><ChartNoAxesCombined size={16} /><span>Poblaciones</span></button>
+            <button onClick={() => setDialog('journal')}><BookOpen size={16} /><span>Bitácora</span></button>
           </nav>
           <div className="header-tools">
-            <span className="local-state"><i /> Sesión local</span>
+            <button className={'button secondary' + (reference ? ' comparing' : '')} onClick={() => setDialog('experiment')}><GitFork size={17} /><span>Comparar</span></button>
+            <button className="button secondary" onClick={() => setDialog('environment')}><SlidersHorizontal size={17} /><span>Entorno</span></button>
             <button className="icon-button guide-button" aria-label="Abrir guía de campo" title="Guía de campo" onClick={() => setDialog('guide')}><CircleHelp size={20} /></button>
           </div>
         </div>
       </header>
 
-      <main className="workspace">
-        <section className="page-heading">
-          <div>
-            <div className="eyebrow"><Sprout size={14} /> Simulador de evolución</div>
-            <h1>{heading.title}</h1>
-            <p>{heading.description}</p>
+      <main className="globe-workspace">
+        <EcosystemMap world={world} selected={selected} onSelect={(id) => inspect(id)} camera={camera}
+          onCamera={(next) => { setFollowing(false); setCamera(next) }} />
+        {loadError && <div className="planet-error" role="alert">La simulación se detuvo. Recarga la pestaña para reiniciarla.</div>}
+        {inspectorOpen && (
+          <div className="floating-inspector">
+            <Inspector world={world} selected={selected} onSelect={(id) => inspect(id)} onFocus={focus}
+              onClose={() => { setInspectorOpen(false); setFollowing(false) }} following={following}
+              onFollow={(entity) => { focus(entity); setFollowing((value) => !value) }}
+              onEdit={(id, strand, locus, value) => dispatch({ type: 'allele', id, strand, locus, value })} />
           </div>
-          <div className="page-actions">
-            <button className={'button secondary' + (reference ? ' comparing' : '')} onClick={() => setDialog('experiment')}><GitFork size={17} />{reference ? 'Ver comparación' : 'Comparar'}</button>
-            <button className="button primary" onClick={() => setDialog('environment')}><SlidersHorizontal size={17} /> Entorno</button>
-          </div>
-        </section>
-
-        {view === 'simulation' && (
-          <>
-            <div className="simulation-grid">
-              <div className="simulation-main">
-                <EcosystemMap world={world} selected={selected} onSelect={setSelected} camera={camera} onCamera={setCamera} />
-                {timeline}
-              </div>
-              <Inspector world={world} selected={selected} onSelect={setSelected} onFocus={focus}
-                onEdit={(id, strand, locus, value) => dispatch({ type: 'allele', id, strand, locus, value })} />
-            </div>
-            <SpeciesCards world={world} onOpen={openPopulations} />
-          </>
         )}
-        {view !== 'simulation' && <div className="secondary-timeline">{timeline}</div>}
-        {view === 'populations' && <Populations world={world} selectedSpecies={selectedSpecies} notice={notice} inspect={inspect}
-          onSpecies={setSelectedSpecies} introduce={(id, zone, count) => dispatch({ type: 'introduce', species: id, zone, count })} />}
-        {view === 'journal' && <Journal world={world} inspect={inspect} />}
-        <footer className="workspace-footer">
-          <span>Enden <span className="footer-separator">/</span> Laboratorio de evolución</span>
-          <button className="text-button" title="Crear un mundo con esta u otra semilla" onClick={() => setDialog('reset')}>Semilla {world.seed}</button>
-        </footer>
+        <div className="globe-timeline">
+          <Timeline day={world.day} running={running} speed={speed} toggle={() => setRunning((value) => !value)}
+            changeSpeed={setSpeed} step={() => advance(1)} nextSeason={() => { setRunning(false); dispatch({ type: 'nextSeason' }) }} />
+        </div>
       </main>
 
-      {dialog && <Modal title={dialogTitles[dialog]} onClose={() => setDialog(null)}>
+      {dialog && <Modal title={dialogTitles[dialog]} wide={dialog === 'populations' || dialog === 'journal'} onClose={() => setDialog(null)}>
+        {dialog === 'populations' && <Populations world={world} selectedSpecies={selectedSpecies} notice={notice} inspect={(id) => inspect(id, true)}
+          onSpecies={setSelectedSpecies} introduce={(id, zone, count) => dispatch({ type: 'introduce', species: id, zone, count })} />}
+        {dialog === 'journal' && <Journal world={world} inspect={(id) => inspect(id, true)} />}
         {dialog === 'environment' && <Environment world={world} apply={(zone, climate, mutation) => dispatch({ type: 'environment', zone, climate, mutation })}
           connect={(open) => dispatch({ type: 'connect', open })} />}
         {dialog === 'experiment' && <Experiment world={world} reference={reference} forkDay={forkDay}

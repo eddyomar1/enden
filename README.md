@@ -1,6 +1,6 @@
 # Enden
 
-Enden es un simulador de evolución para explorar cómo las decisiones, el ambiente y la herencia cambian un ecosistema. El escenario representa un planeta de 500.000 km² con tres islas continentales, Bruma, Junco y Nácar, y el mar que las rodea. Una unidad del mapa equivale a unos 0,962 km. Trece especies comparten el mundo.
+Enden es un simulador de evolución para explorar cómo las decisiones, el ambiente y la herencia cambian un ecosistema. El escenario representa un planeta de 500.000 km² con tres islas continentales, Bruma, Junco y Nácar, y el mar que las rodea. El globo tiene un radio aproximado de 199,5 km. Puedes girarlo, acercarte a una isla y seleccionar individuos. En órbita se agrupan los organismos cercanos. Trece especies comparten el mundo.
 
 ## Cadenas tróficas
 
@@ -9,7 +9,7 @@ Enden es un simulador de evolución para explorar cómo las decisiones, el ambie
 | Tierra | Brezo ámbar y helecho de agua | Ciervo de bruma y liebre del junco | Zorro serrano y lince de corona |
 | Mar | Hierba de marea, cinta dorada y estrella salina | Pez cirujano celeste y tortuga de marea | Mero de arrecife y tiburón de plata |
 
-El zorro caza liebres. El lince ocupa el nivel superior y puede cazar tanto al zorro como a los herbívoros. En el mar, el mero caza al pez cirujano y el tiburón puede cazar al mero y a los dos herbívoros. La flora marina crece en distintos rangos de profundidad. En el inspector puedes consultar la dieta y abrir la ficha de la última presa o del último depredador.
+El zorro caza liebres. El lince ocupa el nivel superior y puede cazar tanto al zorro como a los herbívoros. En el mar, el mero caza al pez cirujano y el tiburón puede cazar al mero y a los dos herbívoros. La flora marina crece en distintos rangos de profundidad. En el inspector puedes consultar la dieta, abrir la ficha de la última presa o del último depredador y seguir al organismo en el globo.
 
 ## Ejecutar en local
 
@@ -32,7 +32,7 @@ La compilación genera un sitio estático en `dist/` con rutas relativas, apto p
 
 ## Primera partida
 
-1. Selecciona un animal o una planta en el mapa. En **Rasgos** puedes ir al último organismo con el que interactuó. En **Linaje** puedes recorrer progenitores y descendientes. En **Genoma** puedes examinar y editar alelos simulados.
+1. Acércate a un grupo del globo o abre **Organismos** para seleccionar un animal o una planta. En **Rasgos** puedes ir al último organismo con el que interactuó. En **Linaje** puedes recorrer progenitores y descendientes. En **Genoma** puedes examinar y editar alelos simulados.
 2. En **Comparar**, crea una rama de referencia antes de intervenir. Abre **Entorno**, selecciona el Valle de Bruma, prepara una sequía y aplica los cambios.
 3. Avanza el reloj o elige la siguiente estación. Usa **Tierra** y **Mar** para filtrar organismos en el mapa. Prueba a cambiar la temperatura del agua en **Entorno → Mar de Enden**.
 4. Vuelve a la comparación para consultar las dos ramas en el mismo día. En **Poblaciones** puedes inspeccionar las series históricas por zona e introducir fundadores. En **Bitácora** puedes volver a los organismos de un evento.
@@ -43,14 +43,22 @@ La compilación genera un sitio estático en `dist/` con rutas relativas, apto p
 | Ambiente | Lluvia y temperatura por zona terrestre, temperatura del agua, estaciones y un paso para la fauna terrestre entre Bruma y Junco. |
 | Herencia | Un par de cromosomas simulados, cuatro loci por especie, recombinación, mutación y registro de progenitores. Los efectos del modelo usan valores normalizados. |
 | Flora y química | Crecimiento, biomasa y reproducción. Las mordidas del herbívoro inducen una defensa en el brezo. La dosis que acumula el animal afecta su digestión y depende de su tolerancia heredada. |
-| Observación | Mapa 2D, inspector de organismos, historial por especie y zona, bitácora y comparación entre una referencia y un experimento. Las gráficas guardan los últimos 360 días de simulación y la bitácora conserva tus intervenciones durante toda la partida. |
+| Observación | Globo 3D con ventanas flotantes, inspector de organismos, historial por especie y zona, bitácora y comparación entre una referencia y un experimento. Las gráficas guardan los últimos 360 días de simulación y la bitácora conserva tus intervenciones durante toda la partida. |
 
-La partida empieza con 18 días de historia generados por el motor. Su estado vive en la memoria de la pestaña. Al recargar se inicia otro mundo con la semilla predeterminada. El botón de semilla permite repetir el estado inicial o crear otro. El modelo es lúdico y representa la química mediante concentraciones y reglas abstractas.
+Cada especie tiene una masa y un tamaño promedio adultos de referencia. La ficha también estima la masa y el tamaño del individuo a partir de su crecimiento, su biomasa o su constitución. La opción **Tamaño real** dibuja los cuerpos en proporción al planeta. A gran distancia puedes activar los marcadores ampliados para localizar individuos.
+
+La partida empieza en el día 0. Las trece especies fundadoras ocupan un radio de 48 km en la Costa de Bruma. La fauna y la flora terrestres empiezan en el Valle de Bruma y las especies marinas en las aguas cercanas a la profundidad apropiada. Las poblaciones se dispersan a medida que los animales exploran o buscan alimento y las plantas producen descendencia. Su estado vive en la memoria de la pestaña. Al recargar se inicia otro mundo con la semilla predeterminada. El botón de semilla permite repetir el estado inicial o crear otro. El modelo es lúdico y representa la química mediante concentraciones y reglas abstractas.
+
+## Movimiento
+
+El ritmo de marcha o nado de cada especie se combina con sus horas activas por día. La edad, la energía y el gen de movilidad ajustan el alcance individual. El inspector muestra el ritmo estimado, el alcance diario, la distancia del último día simulado y el recorrido acumulado desde la incorporación del animal al mundo. La flora permanece en su lugar y coloniza nuevas ubicaciones mediante su descendencia.
+
+Los ritmos de las especies ficticias son parámetros de diseño inspirados en órdenes de magnitud observados en fauna. Los desplazamientos de campo varían según el individuo, el entorno y la frecuencia de medición. [Seguimiento GPS de ciervos](https://ica-proc.copernicus.org/articles/4/51/2021/) · [Seguimiento de movimientos de zorros](https://pmc.ncbi.nlm.nih.gov/articles/PMC9482768/)
 
 ## Stack y estructura
 
 - **React y TypeScript** para los controles y las vistas. La simulación usa TypeScript y datos serializables, de forma independiente de la interfaz.
-- **Canvas 2D** para renderizar la cartografía procedural, los organismos y las gráficas a partir del estado de la partida.
+- **WebGL 2** dibuja el globo con la cartografía procedural, y **Canvas 2D** dibuja los marcadores y las gráficas. Un Web Worker calcula la simulación fuera del hilo de la interfaz. El motor usa arcos de la esfera para medir distancias y calcular desplazamientos, con continuidad a través del meridiano que une la textura.
 - **Vite** para desarrollo y compilación estática. Los recursos visuales y las fuentes se incluyen en el sitio compilado. La sesión se ejecuta en el navegador, sin backend, base de datos ni almacenamiento local.
 
 | Ruta | Función |

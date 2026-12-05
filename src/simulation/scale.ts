@@ -1,0 +1,40 @@
+import { species } from './species.ts'
+import type { SpeciesId } from './species.ts'
+export { PLANET_RADIUS_KM } from './terrain.ts'
+import { ageOf, gene } from './world.ts'
+import type { Entity, World } from './world.ts'
+
+// Referencias de diseño para individuos adultos de las especies ficticias.
+export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> = {
+  deer: { massKg: 58, lengthM: 1.45 },
+  hare: { massKg: 3.2, lengthM: 0.55 },
+  fox: { massKg: 6.8, lengthM: 0.72 },
+  lynx: { massKg: 23, lengthM: 0.95 },
+  heather: { massKg: 0.65, lengthM: 0.55 },
+  fern: { massKg: 0.22, lengthM: 0.46 },
+  surgeon: { massKg: 0.38, lengthM: 0.25 },
+  turtle: { massKg: 72, lengthM: 1 },
+  grouper: { massKg: 9.5, lengthM: 0.78 },
+  shark: { massKg: 185, lengthM: 2.7 },
+  eelgrass: { massKg: 0.018, lengthM: 0.5 },
+  kelp: { massKg: 1.4, lengthM: 2.6 },
+  seaflower: { massKg: 0.09, lengthM: 0.32 },
+}
+
+export function individualSize(world: World, entity: Entity) {
+  const adult = adultSize[entity.species]
+  const maturity = species[entity.species].maturity
+  const growth = entity.kind === 'flora' ? entity.biomass : 0.16 + 0.84 * Math.min(1, ageOf(world, entity) / maturity)
+  const massFactor = growth * (0.8 + gene(entity, 0) * 0.4)
+  return { massKg: adult.massKg * massFactor, lengthM: adult.lengthM * Math.cbrt(massFactor) }
+}
+
+const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
+
+export function formatMass(kg: number) {
+  return kg < 1 ? number.format(kg * 1000) + ' g' : number.format(kg) + ' kg'
+}
+
+export function formatLength(m: number) {
+  return m < 1 ? number.format(m * 100) + ' cm' : number.format(m) + ' m'
+}

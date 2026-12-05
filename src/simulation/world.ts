@@ -1,6 +1,7 @@
 import { isFauna, species, speciesIds } from './species.ts'
 import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, SpeciesId } from './species.ts'
-import { clamp, crossing, crossingY, depthAt, onCrossing, onLand, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
+import { bearingTo, destinationAt, distanceKm } from './geography.ts'
+import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
 export const DEFAULT_SEED = 42061
@@ -35,6 +36,8 @@ export type Animal = Organism & {
   energy: number
   load: number
   heading: number
+  traveledTodayKm: number
+  traveledTotalKm: number
   sex: 'female' | 'male'
   destination: 'valley' | 'island' | null
 }
@@ -116,10 +119,17 @@ function between(world: World, min: number, max: number) {
   return min + random(world) * (max - min)
 }
 
-function distance(a: Point, b: Point) {
-  const dx = a.x - b.x
-  const dy = a.y - b.y
-  return Math.sqrt(dx * dx + dy * dy)
+export function mobility(world: World, animal: Animal) {
+  if (animal.died !== null) return { kmPerHour: 0, kmPerDay: 0 }
+  const definition = species[animal.species]
+  const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
+  const condition = clamp(animal.energy / 65, 0.28, 1)
+  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * gene(animal, 1)) * growth * condition
+  return { kmPerHour: speed, kmPerDay: speed * definition.movement.hoursPerDay }
+}
+
+export function offspringDispersalKm(plant: Plant) {
+  return 0.25 + gene(plant, 3) * (species[plant.species].habitat === 'sea' ? 3.6 : 1.7)
 }
 
 function founderGenome(world: World, id: SpeciesId): Birth {
@@ -193,6 +203,26 @@ function positionIn(world: World, zone: ZoneId, id: SpeciesId): Point {
   return { x: center.x, y: center.y }
 }
 
+const foundingSites = new Map<SpeciesId, Point[]>()
+
+function foundingPosition(world: World, id: SpeciesId) {
+  let sites = foundingSites.get(id)
+  if (!sites) {
+    sites = []
+    for (let radius = 1; radius <= foundingRegion.radiusKm - 1; radius += 1.5) {
+      for (let angle = 0; angle < Math.PI * 2; angle += 0.11) {
+        const point = destinationAt(foundingRegion, angle, radius)
+        const suitable = species[id].habitat === 'land'
+          ? zoneAt(point.x, point.y) === 'valley'
+          : suitableDepth(id, depthAt(point.x, point.y))
+        if (suitable) sites.push(point)
+      }
+    }
+    foundingSites.set(id, sites)
+  }
+  return sites[Math.floor(random(world) * sites.length)]
+}
+
 function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age = 0) {
   const common: Organism = {
     ...birth, x: point.x, y: point.y, id: world.nextId++, zone: zoneAt(point.x, point.y),
@@ -202,7 +232,7 @@ function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age 
     ? {
         ...common, kind: 'fauna', species: id, energy: age ? between(world, 61, 95) : 72,
         load: 0, sex: random(world) < 0.5 ? 'female' : 'male',
-        heading: between(world, 0, Math.PI * 2), destination: null,
+        heading: between(world, 0, Math.PI * 2), destination: null, traveledTodayKm: 0, traveledTotalKm: 0,
       }
     : { ...common, kind: 'flora', species: id, biomass: age ? between(world, 0.55, 1) : 0.22, defense: 0 }
   world.entities[entity.id] = entity
@@ -255,34 +285,20 @@ export function createWorld(seed = DEFAULT_SEED): World {
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
     mutationRate: 0.035, crossingOpen: false, events: [], interventions: [], history: [],
   }
-  const distribution: Record<SpeciesId, Partial<Record<ZoneId, number>>> = {
-    deer: { forest: 12, valley: 19, island: 8, nacre: 10 },
-    hare: { forest: 10, valley: 18, island: 13, nacre: 14 },
-    fox: { forest: 2, valley: 3, island: 3, nacre: 3 },
-    lynx: { forest: 2, valley: 1, island: 1, nacre: 2 },
-    heather: { forest: 49, valley: 66, island: 36, nacre: 43 },
-    fern: { forest: 42, valley: 43, island: 45, nacre: 39 },
-    surgeon: { ocean: 45 },
-    turtle: { ocean: 27 },
-    grouper: { ocean: 12 },
-    shark: { ocean: 5 },
-    eelgrass: { ocean: 101 },
-    kelp: { ocean: 79 },
-    seaflower: { ocean: 65 },
+  const counts: Record<SpeciesId, number> = {
+    deer: 33, hare: 45, fox: 6, lynx: 4, heather: 145, fern: 140,
+    surgeon: 44, turtle: 24, grouper: 8, shark: 4, eelgrass: 97, kelp: 78, seaflower: 65,
   }
   for (const id of speciesIds) {
-    for (const zone of zoneIds) {
-      const count = distribution[id][zone] ?? 0
-      for (let indexInZone = 0; indexInZone < count; indexInZone++) {
-        const age = Math.floor(between(world, 12, 53))
-        const entity = addEntity(world, id, positionIn(world, zone, id), founderGenome(world, id), age)
-        entity.lastReproduced = -Math.floor(between(world, 1, 35))
-      }
+    for (let index = 0; index < counts[id]; index++) {
+      const age = Math.floor(between(world, 12, 53))
+      const entity = addEntity(world, id, foundingPosition(world, id), founderGenome(world, id), age)
+      entity.lastReproduced = -Math.floor(between(world, 1, 35))
     }
   }
-  log(world, 'ambiente', 'Se establece el ecosistema del archipiélago.')
+  log(world, 'ambiente', 'Las trece especies parten de la Costa de Bruma y sus aguas cercanas.', 'valley')
   recordSample(world)
-  return advanceWorld(world, 18)
+  return world
 }
 
 function copyWorld(world: World): World {
@@ -328,77 +344,91 @@ function sameIsland(first: Entity, second: Entity) {
   return zones[first.zone].island === zones[second.zone].island
 }
 
-function move(world: World, animal: Animal, heading: number, stride: number) {
+function move(world: World, animal: Animal, heading: number, kilometers: number) {
   const marine = species[animal.species].habitat === 'sea'
-  for (const turn of [0, -0.66, 0.66, 1.6, -1.6, Math.PI]) {
-    const angle = heading + turn
-    const x = animal.x + Math.cos(angle) * stride
-    const y = animal.y + Math.sin(angle) * stride
-    if (!withinWorld(x, y)) continue
-    const zone = zoneAt(x, y)
-    const crossingAllowed = world.crossingOpen && (onCrossing(x, y) || onCrossing(animal.x, animal.y))
-      && zones[animal.zone].island !== 'nacre' && zones[zone].island !== 'nacre'
-    if (marine) {
-      if (zone !== 'ocean' || onLand((x + animal.x) / 2, (y + animal.y) / 2)) continue
-    } else if (zone === 'ocean' ? !crossingAllowed || !onCrossing(x, y)
-      : zones[zone].island !== zones[animal.zone].island && !crossingAllowed) continue
+  for (const fraction of [1, 0.5, 0.25]) {
+    const traveled = kilometers * fraction
+    for (const turn of [0, -0.62, 0.62, 1.33, -1.33, Math.PI]) {
+      const angle = heading + turn
+      const { x, y } = destinationAt(animal, angle, traveled)
+      const zone = zoneAt(x, y)
+      const midpoint = destinationAt(animal, angle, traveled / 2)
+      const coastalPass = !marine && animal.destination !== null && (world.crossingOpen || !onLand(animal.x, animal.y))
+        && (onCrossing(x, y) || onCrossing(animal.x, animal.y))
+        && zones[animal.zone].island !== 'nacre' && zones[zone].island !== 'nacre'
+      const midpointLand = onLand(midpoint.x, midpoint.y)
+      if (marine ? zone !== 'ocean' || midpointLand
+        : zone === 'ocean' ? !coastalPass || !onCrossing(x, y)
+        : (!midpointLand || zones[zone].island !== zones[animal.zone].island) && !coastalPass) continue
 
-    animal.x = x
-    animal.y = y
-    animal.heading = angle
-    if (!marine && zone === 'ocean') return
-    const changedIsland = zones[animal.zone].island !== zones[zone].island
-    animal.zone = zone
-    if (changedIsland) {
-      log(world, 'población', entityLabel(animal) + ' cruzó hacia ' + zones[zone].name + '.', zone, animal.id)
+      animal.x = x
+      animal.y = y
+      animal.heading = angle
+      animal.traveledTodayKm += traveled
+      animal.traveledTotalKm += traveled
+      if (!marine && zone === 'ocean') return
+      const changedIsland = zones[animal.zone].island !== zones[zone].island
+      animal.zone = zone
+      if (changedIsland) {
+        log(world, 'población', entityLabel(animal) + ' cruzó hacia ' + zones[zone].name + '.', zone, animal.id)
+      }
+      return
     }
-    return
   }
 }
 
-function moveTowards(world: World, animal: Animal, target: Point, stride: number) {
-  const separation = distance(animal, target)
-  if (separation > 2) {
-    const heading = Math.atan2(target.y - animal.y, target.x - animal.x)
-    move(world, animal, heading, Math.min(stride, separation))
+function moveTowards(world: World, animal: Animal, target: Point, budget: number) {
+  const separation = distanceKm(animal, target)
+  if (separation > 0.001) move(world, animal, bearingTo(animal, target), Math.min(budget, separation))
+}
+
+function wander(world: World, animal: Animal, budget: number) {
+  move(world, animal, animal.heading + between(world, -0.9, 0.9), budget)
+}
+
+function useCrossing(world: World, animal: Animal, budget: number) {
+  if (animal.zone === 'nacre') return false
+  const atSea = !onLand(animal.x, animal.y)
+  if (!world.crossingOpen && !atSea) {
+    animal.destination = null
+    return false
   }
-}
-
-function wander(world: World, animal: Animal, stride: number) {
-  move(world, animal, animal.heading + between(world, -1, 1), stride)
-}
-
-function useCrossing(world: World, animal: Animal, stride: number) {
-  if (!world.crossingOpen || animal.zone === 'nacre') return false
   const midpoint = (crossing.west + crossing.east) / 2
-  if (!animal.destination && Math.abs(animal.y - crossing.y) < 150
-      && Math.abs(animal.x - midpoint) < 236 && animal.energy > 69 && random(world) < 0.018) {
+  if (!animal.destination && Math.abs(animal.y - crossing.y) < 38
+      && Math.abs(animal.x - midpoint) < 120 && animal.energy > 76 && budget >= 5
+      && random(world) < 0.015) {
     animal.destination = animal.zone === 'island' ? 'valley' : 'island'
   }
   if (!animal.destination) return false
 
   const eastbound = animal.destination === 'island'
-  const endpoint = eastbound ? crossing.east : crossing.west
   const entrance = eastbound ? crossing.west : crossing.east
-  const beforeEntrance = eastbound ? animal.x < entrance - 16 : animal.x > entrance + 16
-  const targetX = beforeEntrance && !onCrossing(animal.x, animal.y) ? entrance : endpoint
+  const endpoint = eastbound ? crossing.east : crossing.west
   const exit = { x: endpoint, y: crossingY(endpoint) }
-  if (distance(animal, exit) < 14 && zoneAt(animal.x, animal.y) !== 'ocean') {
+  if (!atSea && zones[animal.zone].island === zones[animal.destination].island) {
     animal.destination = null
     return false
   }
-  moveTowards(world, animal, { x: targetX, y: crossingY(targetX) }, stride)
+  const beforeEntrance = eastbound ? animal.x < entrance - 1 : animal.x > entrance + 1
+  const targetX = !atSea && beforeEntrance && !onCrossing(animal.x, animal.y)
+    ? entrance : eastbound ? Math.min(endpoint, animal.x + 12) : Math.max(endpoint, animal.x - 12)
+  const target = targetX === endpoint ? exit : { x: targetX, y: crossingY(targetX) }
+  moveTowards(world, animal, target, budget)
   return true
 }
 
 function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet, stride: number) {
   const tolerance = gene(animal, 2)
-  const range = 87 + gene(animal, 3) * 86
+  if (animal.energy > 70 && random(world) < 0.21) {
+    wander(world, animal, stride)
+    return
+  }
+  const range = 2 + stride * (1 + gene(animal, 3) * 1.2)
   let target: Plant | undefined
   let best = 0
   for (const plant of plants) {
     if (plant.died !== null || plant.biomass < 0.13 || !sameIsland(animal, plant)) continue
-    const separation = distance(animal, plant)
+    const separation = distanceKm(animal, plant)
     if (separation > range) continue
     const preference = plant.species === diet.preferred ? 0.24 : 0
     const score = (1 - separation / range) * 0.64 + plant.biomass * 0.31 + preference
@@ -412,11 +442,8 @@ function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet,
     wander(world, animal, stride)
     return
   }
-  const angle = animal.id * 2.39996
-  const nearby = { x: target.x + Math.cos(angle) * 9, y: target.y + Math.sin(angle) * 9 }
-  const feedingSpot = withinWorld(nearby.x, nearby.y) && zoneAt(nearby.x, nearby.y) === target.zone ? nearby : target
-  moveTowards(world, animal, feedingSpot, stride)
-  if (distance(animal, target) > 17 || animal.energy > 96) return
+  moveTowards(world, animal, target, stride)
+  if (distanceKm(animal, target) > 0.032 || animal.energy > 96) return
 
   const reserve = target.species === 'heather' ? 0.025 : 0.062
   const amount = Math.min(target.biomass - reserve, diet.bite)
@@ -440,16 +467,16 @@ function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet,
 
 function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDiet, stride: number) {
   if (predator.energy > 50) {
-    wander(world, predator, stride * 0.64)
+    wander(world, predator, stride * 0.24)
     return
   }
-  const range = 82 + gene(predator, 3) * 82
+  const range = 2 + stride * (1.2 + gene(predator, 3) * 1.4)
   let prey: Animal | undefined
   let best = -Infinity
   for (const candidate of animals) {
     const preference = diet.prey.indexOf(candidate.species)
     if (preference < 0 || candidate.died !== null || !sameIsland(predator, candidate)) continue
-    const separation = distance(predator, candidate)
+    const separation = distanceKm(predator, candidate)
     if (separation > range) continue
     const score = 1 - separation / range - preference * 0.17 + (1 - candidate.energy / 100) * 0.20
     if (score <= best) continue
@@ -462,9 +489,11 @@ function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDi
   }
 
   moveTowards(world, predator, prey, stride)
-  if (distance(predator, prey) > 13) return
+  const separation = distanceKm(predator, prey)
+  if (separation > 0.045) return
   const marine = species[predator.species].habitat === 'sea'
-  const midwayOnLand = onLand((predator.x + prey.x) / 2, (predator.y + prey.y) / 2)
+  const midpoint = destinationAt(predator, bearingTo(predator, prey), separation / 2)
+  const midwayOnLand = onLand(midpoint.x, midpoint.y)
   if (marine === midwayOnLand) return
   const chance = clamp(0.24 + gene(predator, 2) * 0.58 - gene(prey, 1) * 0.24, 0.10, 0.77)
   if (random(world) >= chance) return
@@ -482,10 +511,11 @@ function feed(world: World, animal: Animal, animals: Animal[], plants: Plant[], 
   const marine = definition.habitat === 'sea'
   const predator = definition.diet.mode === 'carnivore'
   const tolerance = gene(animal, 2)
-  const stride = definition.movement * (0.54 + gene(animal, 1) * 0.70)
+  const stride = mobility(world, animal).kmPerDay
+  const traversing = !marine && !onLand(animal.x, animal.y)
   animal.load = Math.max(0, animal.load - (0.033 + tolerance * 0.16))
   const metabolism = predator ? 3.1 + gene(animal, 0) * 1.45 : 4.3 + gene(animal, 0) * 2.8
-  animal.energy -= metabolism + Math.max(0, (marine ? 0.55 : 0.36) - condition) * 7
+  animal.energy -= metabolism * (traversing ? 0.38 : 1) + Math.max(0, (marine ? 0.55 : 0.36) - condition) * 7
     + Math.max(0, animal.load - 0.18) * (6.4 - tolerance * 3.5)
   if (!marine && useCrossing(world, animal, stride)) return
 
@@ -506,7 +536,7 @@ function reproduce(world: World, animals: Animal[], plants: Plant[], conditions:
       if (habitat === 'land' && !onLand(entity.x, entity.y)) continue
       const mate = animals.find((candidate) => candidate.species === entity.species && candidate.sex === 'male'
         && candidate.died === null && candidate.energy > 52 && ageOf(world, candidate) >= definition.maturity
-        && sameIsland(candidate, entity) && distance(candidate, entity) < 94
+        && sameIsland(candidate, entity) && distanceKm(candidate, entity) < 2.4
         && (habitat !== 'land' || onLand(candidate.x, candidate.y)))
       if (!mate) continue
       const child = addEntity(world, entity.species, entity, inherit(world, entity, mate))
@@ -519,16 +549,15 @@ function reproduce(world: World, animals: Animal[], plants: Plant[], conditions:
         || random(world) > definition.fertility) continue
       const donor = plants.find((candidate) => candidate.id !== entity.id && candidate.species === entity.species
         && candidate.died === null && candidate.biomass > 0.45 && ageOf(world, candidate) >= definition.maturity
-        && sameIsland(candidate, entity) && distance(entity, candidate) < 91)
+        && sameIsland(candidate, entity) && distanceKm(entity, candidate) < (habitat === 'sea' ? 4 : 2))
       if (!donor) continue
-      const radius = 20 + gene(entity, 3) * 53
-      const x = entity.x + between(world, -radius, radius)
-      const y = entity.y + between(world, -radius, radius)
-      if (!withinWorld(x, y)) continue
+      const dispersal = offspringDispersalKm(entity)
+      const longRange = random(world) < 0.05 ? 4 : 1
+      const { x, y } = destinationAt(entity, between(world, 0, Math.PI * 2), random(world) * dispersal * longRange)
       const zone = zoneAt(x, y)
       if (zones[zone].island !== zones[entity.zone].island || conditions[zone] < 0.31) continue
       if (habitat === 'sea' && !suitableDepth(entity.species, depthAt(x, y))) continue
-      const crowding = plants.filter((candidate) => candidate.died === null && distance(candidate, { x, y }) < 24).length
+      const crowding = plants.filter((candidate) => candidate.died === null && distanceKm(candidate, { x, y }) < 0.16).length
       if (crowding > 4) continue
       const offspring = addEntity(world, entity.species, { x, y }, inherit(world, entity, donor))
       entity.biomass -= 0.11
@@ -552,7 +581,10 @@ function advanceDay(world: World) {
     if (entity.kind === 'flora') {
       updatePlant(world, entity, conditions[entity.zone])
       group.plants.push(entity)
-    } else group.animals.push(entity)
+    } else {
+      entity.traveledTodayKm = 0
+      group.animals.push(entity)
+    }
   }
   for (const habitat of ['land', 'sea'] as const) {
     const { animals, plants } = groups[habitat]
@@ -600,9 +632,8 @@ export function setCrossing(world: World, open: boolean): World {
         if (entity.destination) next.entities[id] = { ...entity, destination: null }
         continue
       }
-      const x = entity.x > (crossing.west + crossing.east) / 2 ? crossing.east : crossing.west
-      const y = crossingY(x)
-      next.entities[id] = { ...entity, x, y, zone: zoneAt(x, y), destination: null }
+      const destination = entity.x > (crossing.west + crossing.east) / 2 ? 'island' : 'valley'
+      next.entities[id] = { ...entity, destination }
     }
     recordSample(next)
   }

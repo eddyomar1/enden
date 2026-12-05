@@ -1,20 +1,35 @@
-import { Crosshair, Layers, Minus, Plus, Scan, Sun, Waves, FlaskConical } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
-import { clamp, KM_PER_UNIT, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH } from '../simulation/terrain.ts'
+import { FlaskConical, Layers, Minus, Plus, Ruler, Scan, Waves } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent, KeyboardEvent } from 'react'
+import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
+import { clamp, foundingRegion, longitudeDelta, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
 import type { Habitat, Point } from '../simulation/terrain.ts'
 import { habitatLabels, species, speciesIds } from '../simulation/species.ts'
+import { individualSize, PLANET_RADIUS_KM } from '../simulation/scale.ts'
 import type { World } from '../simulation/world.ts'
-import { fitCamera, getAtlas, paintMap, viewOf } from './atlas.ts'
+import { fitCamera, surfaceTexture } from './atlas.ts'
 import type { Camera, Layer } from './atlas.ts'
+import { createGlobe, globeView, pickSurface, project } from './planet.ts'
 
 const layers = [
   { id: 'terrain', label: 'Terreno', icon: Layers },
   { id: 'moisture', label: 'Humedad', icon: Waves },
   { id: 'chemistry', label: 'Química', icon: FlaskConical },
 ] as const
-const areaLabel = WORLD_AREA_KM2.toLocaleString('es-ES') + ' km²'
-const scaleBarKm = 50
+const area = WORLD_AREA_KM2.toLocaleString('es-ES')
+const maxZoom = 18000
+const clusterZoom = 3.5
+const labels = [
+  { ...foundingRegion, name: 'COSTA DE BRUMA' },
+  { x: 343, y: 210, name: 'ISLA DE BRUMA' },
+  { x: 811, y: 248, name: 'ISLA DEL JUNCO' },
+  { x: 758, y: 76, name: 'ISLA DE NÁCAR' },
+  { x: 672, y: 445, name: 'MAR DE ENDEN' },
+]
+
+const foundingBoundary = Array.from({ length: 73 }, (_, index) => (
+  destinationAt(foundingRegion, index / 72 * 2 * Math.PI, foundingRegion.radiusKm)
+))
 
 type Props = {
   world: World
@@ -24,162 +39,369 @@ type Props = {
   onCamera: (camera: Camera) => void
 }
 
+type Marker = Point & { id?: number; position: Point; radius: number }
+type Motion = { from: Point; to: Point; length: number; heading: number; kilometers: number }
+
 export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Props) {
   const [layer, setLayer] = useState<Layer>('terrain')
   const [habitat, setHabitat] = useState<Habitat | 'all'>('all')
-  const [size, setSize] = useState({ width: 0, height: 0 })
-  const map = useRef<HTMLCanvasElement>(null)
-  const points = useRef(new Map<number, Point>())
-  const press = useRef<{ x: number; y: number; center: Point; moved: boolean } | null>(null)
+  const [actualSize, setActualSize] = useState(false)
+  const [error, setError] = useState('')
+  const surface = useRef<HTMLCanvasElement>(null)
+  const overlay = useRef<HTMLCanvasElement>(null)
+  const container = useRef<HTMLDivElement>(null)
+  const markers = useRef<Marker[]>([])
+  const render = useRef<() => void>(() => {})
+  const visible = useRef(new Map<number, Motion>())
+  const positions = useRef(new Map<number, Point>())
+  const time = useRef(0)
+  const currentCamera = useRef(fitCamera)
+  const state = useRef({ world, selected, camera, layer, habitat, actualSize })
+  const pointers = useRef(new Map<number, Point>())
+  const dragged = useRef(false)
 
-  useLayoutEffect(() => {
-    const element = map.current
-    if (!element) return
-    const observer = new ResizeObserver(([entry]) => {
-      setSize({ width: entry.contentRect.width, height: entry.contentRect.height })
+  useEffect(() => {
+    state.current = { world, selected, camera, layer, habitat, actualSize }
+    render.current()
+  }, [world, selected, camera, layer, habitat, actualSize])
+
+  useEffect(() => {
+    const scene = surface.current
+    const hud = overlay.current
+    const root = container.current
+    if (!scene || !hud || !root) return
+    const ctx = hud.getContext('2d')
+    if (!ctx) return
+    let globe: ReturnType<typeof createGlobe>
+    try {
+      globe = createGlobe(scene)
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'No se pudo iniciar el globo')
+      return
+    }
+    function contextLost(event: Event) {
+      event.preventDefault()
+      setError('Se perdió el contexto gráfico. Recarga la pestaña para volver al globo.')
+    }
+    scene.addEventListener('webglcontextlost', contextLost)
+    const texture = document.createElement('canvas')
+    texture.width = WORLD_WIDTH
+    texture.height = WORLD_HEIGHT
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+    let width = 0
+    let height = 0
+    let ratio = 1
+    let frame = 0
+    let previousWorld: World | undefined
+    let previousLayer: Layer | undefined
+    let previousCrossing: boolean | undefined
+
+    function draw(now: number) {
+      frame = 0
+      const data = state.current
+      if (!ctx || width === 0 || height === 0) return
+      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen
+        || (data.layer !== 'terrain' && previousWorld !== data.world)) {
+        surfaceTexture(data.world, data.layer, texture)
+        globe.texture(texture)
+        previousLayer = data.layer
+        previousCrossing = data.world.crossingOpen
+      }
+      if (previousWorld !== data.world) {
+        if (previousWorld && (previousWorld.seed !== data.world.seed || previousWorld.day > data.world.day)) positions.current.clear()
+        const moves = new Map<number, Motion>()
+        for (const id of data.world.active) {
+          const entity = data.world.entities[id]
+          const from = positions.current.get(id) ?? entity
+          moves.set(id, {
+            from, to: entity, length: individualSize(data.world, entity).lengthM,
+            heading: bearingTo(from, entity), kilometers: distanceKm(from, entity),
+          })
+        }
+        visible.current = moves
+        time.current = now
+        previousWorld = data.world
+      }
+      const previous = currentCamera.current
+      const goal = data.camera
+      const dx = longitudeDelta(previous.center.x, goal.center.x)
+      const dy = goal.center.y - previous.center.y
+      const dz = Math.log(goal.scale / previous.scale)
+      const moving = !reducedMotion && (Math.abs(dx) + Math.abs(dy) > 0.002 || Math.abs(dz) > 0.001)
+      currentCamera.current = moving ? {
+        center: { x: wrapLongitude(previous.center.x + dx * 0.26), y: previous.center.y + dy * 0.26 },
+        scale: previous.scale * Math.exp(dz * 0.26),
+      } : goal
+      const view = globeView(currentCamera.current, width, height)
+      globe.paint(view)
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+      ctx.clearRect(0, 0, width, height)
+      if (currentCamera.current.scale < 8) {
+        ctx.beginPath()
+        let drawing = false
+        for (const point of foundingBoundary) {
+          const screen = project(view, point)
+          if (!screen) { drawing = false; continue }
+          if (drawing) ctx.lineTo(screen.x, screen.y)
+          else ctx.moveTo(screen.x, screen.y)
+          drawing = true
+        }
+        ctx.setLineDash([3, 5])
+        ctx.strokeStyle = '#c8e5a78e'
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.setLineDash([])
+      }
+      const nextMarkers: Marker[] = []
+      const groups = new Map<string, { position: Point; count: number }>()
+      const cellWidth = width < 600 ? 78 : 53
+      const cellHeight = width < 600 ? 66 : 45
+      const progress = reducedMotion ? 1 : Math.min(1, (now - time.current) / 275)
+      const nextPositions = new Map<number, Point>()
+      for (const [id, { from, to, length, heading, kilometers }] of visible.current) {
+        const point = progress === 1 || kilometers === 0 ? to : destinationAt(from, heading, kilometers * progress)
+        nextPositions.set(id, point)
+        const entity = data.world.entities[id]
+        if (data.habitat !== 'all' && data.habitat !== species[entity.species].habitat) continue
+        if (!data.actualSize && currentCamera.current.scale < clusterZoom && id !== data.selected) {
+          const col = Math.floor(point.x / cellWidth)
+          const row = Math.floor(point.y / cellHeight)
+          const key = col + ':' + row
+          const group = groups.get(key)
+          if (group) group.count++
+          else groups.set(key, { count: 1, position: { x: wrapLongitude((col + 0.5) * cellWidth), y: clamp((row + 0.5) * cellHeight, 1, WORLD_HEIGHT - 1) } })
+          continue
+        }
+        const screen = project(view, point)
+        if (!screen) continue
+        const size = data.actualSize ? length * screen.pxPerMeter : clamp(5 + Math.log2(length * 5), 3, 10)
+        if (size < 0.75 && id !== data.selected) continue
+        const radius = size / 2
+        const color = species[entity.species].color
+        ctx.fillStyle = color
+        ctx.beginPath()
+        if (entity.kind === 'flora') {
+          ctx.moveTo(screen.x, screen.y - radius)
+          ctx.lineTo(screen.x + radius, screen.y)
+          ctx.lineTo(screen.x, screen.y + radius)
+          ctx.lineTo(screen.x - radius, screen.y)
+          ctx.closePath()
+        } else {
+          ctx.ellipse(screen.x, screen.y, radius, radius * 0.58, 0, 0, Math.PI * 2)
+        }
+        ctx.fill()
+        if (id === data.selected) {
+          ctx.strokeStyle = '#e4f8b9'
+          ctx.lineWidth = 1
+          ctx.beginPath()
+          ctx.arc(screen.x, screen.y, Math.max(9, radius + 4), 0, Math.PI * 2)
+          ctx.stroke()
+        }
+        nextMarkers.push({ ...screen, id, position: point, radius: Math.max(11, radius) })
+      }
+      positions.current = nextPositions
+
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = '600 10px system-ui'
+      for (const group of groups.values()) {
+        const screen = project(view, group.position)
+        if (!screen) continue
+        const radius = clamp(6 + Math.sqrt(group.count) * 0.75, 7, 15)
+        ctx.fillStyle = '#122e2deb'
+        ctx.strokeStyle = '#94bba5a0'
+        ctx.beginPath()
+        ctx.arc(screen.x, screen.y, radius, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#dcf6cc'
+        ctx.fillText(String(group.count), screen.x, screen.y + 0.5)
+        nextMarkers.push({ ...screen, position: group.position, radius })
+      }
+      if (currentCamera.current.scale < 5) {
+        for (const label of labels) {
+          const screen = project(view, label)
+          if (!screen) continue
+          ctx.lineWidth = 4
+          ctx.strokeStyle = '#14262c'
+          ctx.strokeText(label.name, screen.x, screen.y)
+          ctx.fillStyle = '#e4e9d5'
+          ctx.fillText(label.name, screen.x, screen.y)
+        }
+      }
+      markers.current = nextMarkers
+      if (moving || progress < 1) schedule()
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(draw)
+    }
+    const resize = new ResizeObserver(([entry]) => {
+      width = entry.contentRect.width
+      height = entry.contentRect.height
+      ratio = Math.min(devicePixelRatio || 1, 1.5)
+      scene.width = hud.width = Math.round(width * ratio)
+      scene.height = hud.height = Math.round(height * ratio)
+      schedule()
     })
-    observer.observe(element)
-    return () => observer.disconnect()
+    resize.observe(root)
+    render.current = schedule
+    schedule()
+    return () => {
+      render.current = () => {}
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      scene.removeEventListener('webglcontextlost', contextLost)
+      globe.dispose()
+    }
   }, [])
 
   useEffect(() => {
-    const element = map.current
-    if (!element || !size.width || !size.height) return
-    const artwork = getAtlas()
-    const ratio = Math.min(window.devicePixelRatio || 1, 2)
-    const bw = Math.round(size.width * ratio)
-    const bh = Math.round(size.height * ratio)
-    if (element.width !== bw) element.width = bw
-    if (element.height !== bh) element.height = bh
-    const ctx = element.getContext('2d')
-    if (!ctx) return
-    const starts = new Map<number, Point>()
-    for (const id of world.active) {
-      const entity = world.entities[id]
-      if (entity.kind === 'fauna') starts.set(id, points.current.get(id) ?? entity)
+    const element = overlay.current
+    if (!element) return
+    function wheel(event: WheelEvent) {
+      event.preventDefault()
+      const old = state.current.camera
+      const factor = Math.exp(clamp(-event.deltaY * (event.deltaMode === 1 ? 0.045 : 0.002), -0.45, 0.45))
+      const rect = element!.getBoundingClientRect()
+      const point = factor > 1 ? pickSurface(
+        globeView(currentCamera.current, rect.width, rect.height), event.clientX - rect.left, event.clientY - rect.top,
+      ) : undefined
+      const center = point ? {
+        x: wrapLongitude(old.center.x + longitudeDelta(old.center.x, point.x) * 0.45),
+        y: clamp(old.center.y + (point.y - old.center.y) * 0.45, 0.15, WORLD_HEIGHT - 0.15),
+      } : old.center
+      onCamera({ center, scale: clamp(old.scale * factor, 1, maxZoom) })
     }
-    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      && [...starts].some(([id, point]) => Math.hypot(point.x - world.entities[id].x, point.y - world.entities[id].y) > 1)
-    const started = performance.now()
-    let frame = 0
-    function draw(now: number) {
-      if (!ctx) return
-      const progress = animate ? Math.min(1, (now - started) / 255) : 1
-      const positions = new Map<number, Point>()
-      for (const [id, begin] of starts) {
-        const entity = world.entities[id]
-        positions.set(id, {
-          x: begin.x + (entity.x - begin.x) * progress,
-          y: begin.y + (entity.y - begin.y) * progress,
-        })
-      }
-      points.current = positions
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-      paintMap(ctx, artwork, world, size.width, size.height, camera, layer, selected, positions, habitat)
-      if (progress < 1) frame = requestAnimationFrame(draw)
-    }
-    draw(started)
-    return () => cancelAnimationFrame(frame)
-  }, [world, selected, size, camera, layer, habitat])
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [onCamera])
 
   function zoom(factor: number) {
-    const scale = clamp(camera.scale * factor, 1, 2.75)
-    onCamera(scale === 1 ? fitCamera : { ...camera, scale })
+    onCamera({ ...camera, scale: clamp(camera.scale * factor, 1, maxZoom) })
   }
 
-  function startDrag(event: PointerEvent<HTMLCanvasElement>) {
+  function drag(dx: number, dy: number) {
+    const latitude = 1 - 2 * camera.center.y / WORLD_HEIGHT
+    const horizontal = Math.max(0.15, Math.sqrt(1 - latitude * latitude))
+    const speed = 0.9 / camera.scale
+    onCamera({
+      ...camera,
+      center: {
+        x: wrapLongitude(camera.center.x - dx * speed / horizontal),
+        y: clamp(camera.center.y - dy * speed * horizontal, 0.15, WORLD_HEIGHT - 0.15),
+      },
+    })
+  }
+
+  function start(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return
-    press.current = { x: event.clientX, y: event.clientY, center: camera.center, moved: false }
+    if (!pointers.current.size) dragged.current = false
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (pointers.current.size > 1) dragged.current = true
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  function drag(event: PointerEvent<HTMLCanvasElement>) {
-    const start = press.current
-    if (!start) return
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    if (Math.hypot(dx, dy) > 5) start.moved = true
-    if (!start.moved || camera.scale <= 1) return
-    const view = viewOf(size.width, size.height, camera)
-    onCamera({ ...camera, center: {
-      x: clamp(start.center.x - dx / view.scale, 0, WORLD_WIDTH),
-      y: clamp(start.center.y - dy / view.scale, 0, WORLD_HEIGHT),
-    } })
+  function move(event: PointerEvent<HTMLCanvasElement>) {
+    const last = pointers.current.get(event.pointerId)
+    if (!last) return
+    const dx = event.clientX - last.x
+    const dy = event.clientY - last.y
+    if (!dragged.current && Math.hypot(dx, dy) < 4) return
+    dragged.current = true
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    const other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1]
+    if (other) {
+      const previous = Math.hypot(last.x - other.x, last.y - other.y)
+      if (previous > 0) zoom(Math.hypot(event.clientX - other.x, event.clientY - other.y) / previous)
+    } else drag(dx, dy)
   }
 
-  function selectEntity(event: PointerEvent<HTMLCanvasElement>) {
-    const start = press.current
-    press.current = null
-    if (!start || start.moved) return
+  function select(event: PointerEvent<HTMLCanvasElement>) {
+    if (!pointers.current.delete(event.pointerId) || dragged.current) return
     const rect = event.currentTarget.getBoundingClientRect()
-    const view = viewOf(size.width, size.height, camera)
-    const x = (event.clientX - rect.left - view.x) / view.scale
-    const y = (event.clientY - rect.top - view.y) / view.scale
-    let best = 12 / view.scale
-    let found: number | null = null
-    for (const id of world.active) {
-      const entity = world.entities[id]
-      if (habitat !== 'all' && species[entity.species].habitat !== habitat) continue
-      const point = points.current.get(id) ?? entity
-      const distance = Math.hypot(point.x - x, point.y - y) / (entity.kind === 'fauna' ? 1.25 : 0.86)
-      if (distance < best) {
-        best = distance
-        found = id
-      }
+    const x = event.clientX - rect.left
+    const y = event.clientY - rect.top
+    let best: Marker | undefined
+    let distance = Infinity
+    for (const marker of markers.current) {
+      const separation = Math.hypot(marker.x - x, marker.y - y)
+      if (separation > marker.radius || separation >= distance) continue
+      best = marker
+      distance = separation
     }
-    if (found !== null) onSelect(found)
+    if (best?.id !== undefined) onSelect(best.id)
+    else if (best) onCamera({ center: best.position, scale: 6 })
   }
 
+  function keyboard(event: KeyboardEvent<HTMLCanvasElement>) {
+    const directions: Record<string, Point> = {
+      ArrowLeft: { x: 32, y: 0 }, ArrowRight: { x: -32, y: 0 },
+      ArrowUp: { x: 0, y: 32 }, ArrowDown: { x: 0, y: -32 },
+    }
+    const direction = directions[event.key]
+    if (direction) drag(direction.x, direction.y)
+    else if (event.key === '+') zoom(1.7)
+    else if (event.key === '-') zoom(1 / 1.7)
+    else return
+    event.preventDefault()
+  }
+
+  const altitude = 2.05 * PLANET_RADIUS_KM / camera.scale
   return (
-    <section className="panel map-panel" aria-labelledby="map-title">
-      <div className="map-toolbar">
-        <div className="panel-title"><Crosshair size={17} /><h2 id="map-title">Mapa del ecosistema</h2></div>
-        <div className="layer-switch" aria-label="Capas del mapa">
-          {layers.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" aria-pressed={layer === id} onClick={() => setLayer(id)}>
-              <Icon size={14} /><span>{label}</span>
-            </button>
-          ))}
+    <section className="planet-view" aria-label="Planeta de Enden">
+      <div ref={container} className="planet-canvas">
+        <canvas ref={surface} aria-hidden="true" />
+        <canvas ref={overlay} tabIndex={0} aria-label="Globo interactivo. Arrastra o usa las flechas para girar. Usa más y menos para acercar o alejar."
+          onPointerDown={start} onPointerMove={move} onPointerUp={select} onKeyDown={keyboard}
+          onPointerCancel={(event) => pointers.current.delete(event.pointerId)} />
+      </div>
+      {error && <div className="planet-error" role="alert">{error}</div>}
+      <div className="planet-heading"><h1>Planeta Enden</h1><span>{area} km² · Radio {PLANET_RADIUS_KM.toFixed(1).replace('.', ',')} km</span></div>
+      <div className="planet-tools">
+        <div className="layer-switch" aria-label="Capas del globo">{layers.map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-pressed={layer === id} onClick={() => setLayer(id)}><Icon size={14} />{label}</button>
+        ))}</div>
+        <div className="segmented" aria-label="Hábitat visible">
+          {(['all', 'land', 'sea'] as const).map((id) => <button key={id} aria-pressed={habitat === id} onClick={() => setHabitat(id)}>{id === 'all' ? 'Todo' : habitatLabels[id]}</button>)}
         </div>
       </div>
-      <div className="map-frame">
-        <canvas
-          ref={map}
-          className={camera.scale > 1 ? 'atlas zoomed' : 'atlas'}
-          aria-label="Mapa interactivo de las tres islas continentales y el mar de Enden con una superficie total de 500.000 kilómetros cuadrados."
-          onPointerDown={startDrag}
-          onPointerMove={drag}
-          onPointerUp={selectEntity}
-          onPointerCancel={() => { press.current = null }}
-        />
-        <div className="map-compass" aria-hidden="true"><span>N</span><i /></div>
-        <div className="map-controls" aria-label="Controles de escala">
-          <button type="button" className="icon-button" aria-label="Acercar mapa" title="Acercar mapa" disabled={camera.scale >= 2.75} onClick={() => zoom(1.35)}><Plus size={17} /></button>
-          <button type="button" className="icon-button" aria-label="Alejar mapa" title="Alejar mapa" disabled={camera.scale <= 1} onClick={() => zoom(1 / 1.35)}><Minus size={17} /></button>
-          <button type="button" className="icon-button" aria-label="Encuadrar archipiélago" title="Encuadrar archipiélago" onClick={() => onCamera(fitCamera)}><Scan size={16} /></button>
-        </div>
-        {layer === 'terrain' ? (
-          <div className="map-scale" aria-hidden="true"><i style={{ width: scaleBarKm / KM_PER_UNIT * viewOf(size.width, size.height, camera).scale }} />{scaleBarKm} km</div>
-        ) : (
-          <div className="layer-note">{layer === 'moisture' ? <><Sun size={14} /> Ocre seco · turquesa húmedo</> : <><FlaskConical size={14} /> Resplandor según concentración</>}</div>
-        )}
+      <label className="planet-jump">
+        <span className="sr-only">Centrar en una región</span>
+        <select value="" onChange={(event) => {
+          if (event.target.value === 'origin') {
+            onCamera({ center: foundingRegion, scale: 7 })
+            return
+          }
+          const zone = zones[event.target.value as 'valley' | 'island' | 'nacre']
+          if (zone) onCamera({ center: { x: zone.x, y: zone.y }, scale: 5 })
+        }}>
+          <option value="" disabled>Ir a una región</option>
+          <option value="origin">Costa de Bruma · Origen</option>
+          <option value="valley">Isla de Bruma</option>
+          <option value="island">Isla del Junco</option>
+          <option value="nacre">Isla de Nácar</option>
+        </select>
+      </label>
+      <div className="planet-navigation" aria-label="Controles de navegación">
+        <button className="icon-button" aria-label="Acercar globo" title="Acercar globo" onClick={() => zoom(1.7)} disabled={camera.scale >= maxZoom}><Plus size={18} /></button>
+        <button className="icon-button" aria-label="Alejar globo" title="Alejar globo" onClick={() => zoom(1 / 1.7)} disabled={camera.scale <= 1}><Minus size={18} /></button>
+        <button className="icon-button" aria-label="Volver a la órbita inicial" title="Volver a la órbita inicial" onClick={() => onCamera(fitCamera)}><Scan size={18} /></button>
       </div>
-      <div className="map-key">
-        <div className="map-key-controls">
-          <div className="segmented" aria-label="Hábitat visible en el mapa">
-            {(['all', 'land', 'sea'] as const).map((id) => (
-              <button key={id} type="button" aria-pressed={habitat === id} onClick={() => setHabitat(id)}>
-                {id === 'all' ? 'Todo' : habitatLabels[id]}
-              </button>
+      <details className="globe-legend">
+        <summary>Leyenda</summary>
+        <div className="globe-legend-content">
+          {layer === 'moisture' && <p>Ocre seco · turquesa húmedo</p>}
+          {layer === 'chemistry' && <p>Brillo ámbar según la concentración del compuesto.</p>}
+          <ul>
+            {speciesIds.filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
+              <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
             ))}
-          </div>
-          <span className="map-area" title="Superficie total del planeta">{areaLabel}</span>
+          </ul>
         </div>
-        <div className="map-legend" aria-label="Leyenda de especies">
-          {speciesIds.filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
-            <span key={id}><i className={'legend-dot ' + species[id].kind} style={{ background: species[id].color }} />{species[id].name}</span>
-          ))}
-        </div>
+      </details>
+      <div className="planet-scale">
+        <button className="button secondary" aria-pressed={actualSize} onClick={() => setActualSize((value) => !value)}><Ruler size={15} />{actualSize ? 'Tamaño real' : 'Marcadores ampliados'}</button>
+        <span>Altitud {altitude < 1 ? Math.round(altitude * 1000) + ' m' : altitude.toFixed(1).replace('.', ',') + ' km'}</span>
       </div>
     </section>
   )

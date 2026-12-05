@@ -10,7 +10,7 @@ import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
 import { percent } from './Inspector.tsx'
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -22,7 +22,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     }
   }, [])
   return (
-    <dialog ref={dialog} className="lab-dialog" aria-labelledby="dialog-title" onCancel={(event) => {
+    <dialog ref={dialog} className={wide ? "lab-dialog wide" : "lab-dialog"} aria-labelledby="dialog-title" onCancel={(event) => {
       event.preventDefault()
       onClose()
     }} onClick={(event) => { if (event.target === dialog.current) onClose() }}>
@@ -112,7 +112,7 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
 
 type ExperimentProps = {
   world: World
-  reference: World | null
+  reference: Pick<World, 'history'> | null
   forkDay: number | null
   onFork: () => void
   onDiscard: () => void

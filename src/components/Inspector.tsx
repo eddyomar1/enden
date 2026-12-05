@@ -1,9 +1,10 @@
-import { ArrowDownRight, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout } from 'lucide-react'
+import { ArrowDownRight, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, isApex, species, speciesIds } from '../simulation/species.ts'
-import { ageOf, compoundOf, digestiveActivity, entityLabel, gene } from '../simulation/world.ts'
+import { ageOf, compoundOf, digestiveActivity, entityLabel, gene, mobility, offspringDispersalKm } from '../simulation/world.ts'
 import type { Entity, World } from '../simulation/world.ts'
+import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
 import { depthAt, zones } from '../simulation/terrain.ts'
 import { Portrait } from './Portrait.tsx'
 
@@ -12,6 +13,9 @@ type Props = {
   selected: number | null
   onSelect: (id: number) => void
   onFocus: (entity: Entity) => void
+  onFollow: (entity: Entity) => void
+  onClose: () => void
+  following: boolean
   onEdit: (id: number, strand: 0 | 1, locus: number, value: number) => void
 }
 
@@ -31,6 +35,10 @@ function Meter({ label, value, color }: { label: string; value: number; color?: 
 function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onSelect: Props['onSelect'] }) {
   const contact = entity.contact && world.entities[entity.contact.id] ? entity.contact : null
   const definition = species[entity.species]
+  const average = adultSize[entity.species]
+  const size = individualSize(world, entity)
+  const travel = entity.kind === 'fauna' ? mobility(world, entity) : null
+  const distance = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
   const marine = definition.habitat === 'sea'
   const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
   const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
@@ -57,6 +65,18 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <dl className="quick-facts">
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
+        <div><dt>Masa promedio adulta</dt><dd>{formatMass(average.massKg)}</dd></div>
+        <div><dt>Masa estimada</dt><dd>{formatMass(size.massKg)}</dd></div>
+        <div><dt>Tamaño adulto promedio</dt><dd>{formatLength(average.lengthM)}</dd></div>
+        <div><dt>Tamaño estimado</dt><dd>{formatLength(size.lengthM)}</dd></div>
+        {entity.kind === 'fauna' && travel ? (
+          <>
+            <div><dt>Ritmo en movimiento</dt><dd>{distance.format(travel.kmPerHour)} km/h</dd></div>
+            <div><dt>Alcance diario estimado</dt><dd>{distance.format(travel.kmPerDay)} km</dd></div>
+            <div><dt>Último día simulado</dt><dd>{distance.format(entity.traveledTodayKm)} km</dd></div>
+            <div><dt>Recorrido registrado</dt><dd>{distance.format(entity.traveledTotalKm)} km</dd></div>
+          </>
+        ) : entity.kind === 'flora' && <div><dt>Alcance habitual de dispersión</dt><dd>{distance.format(offspringDispersalKm(entity))} km</dd></div>}
       </dl>
       {diet && (marine || diet.mode === 'carnivore') && (
         <p className="diet-summary">
@@ -188,7 +208,7 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
   )
 }
 
-export function Inspector({ world, selected, onSelect, onFocus, onEdit }: Props) {
+export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClose, following, onEdit }: Props) {
   const [tab, setTab] = useState<'Rasgos' | 'Genoma' | 'Linaje'>('Rasgos')
   const entity = selected === null ? undefined : world.entities[selected]
   const bySpecies = useMemo(() => world.active.filter((id) => world.entities[id].species === entity?.species), [world.active, world.entities, entity?.species])
@@ -205,6 +225,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onEdit }: Props)
       <div className="inspector-top">
         <div className="panel-title"><Crosshair size={16} /><h2 id="inspector-title">Inspector</h2></div>
         <div className="inspector-nav">
+          <button className="icon-button" aria-label="Cerrar inspector" title="Cerrar inspector" onClick={onClose}><X size={17} /></button>
           <button className="icon-button" aria-label="Organismo anterior" title="Organismo anterior" disabled={!available.length} onClick={() => cycle(-1)}><ChevronLeft size={17} /></button>
           <button className="icon-button" aria-label="Siguiente organismo" title="Siguiente organismo" disabled={!available.length} onClick={() => cycle(1)}><ChevronRight size={17} /></button>
         </div>
@@ -221,7 +242,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onEdit }: Props)
               <h3>{species[entity.species].name}</h3>
               <p>{organismRole(entity)} <span>·</span> {zones[entity.zone].name}</p>
             </div>
-            <button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button>
+            <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
           </div>
           <div className="inspector-tabs" aria-label="Detalles del organismo">
             {(['Rasgos', 'Genoma', 'Linaje'] as const).map((title) => (

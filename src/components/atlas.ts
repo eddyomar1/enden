@@ -1,15 +1,14 @@
-import { species } from '../simulation/species.ts'
-import { ageOf, compoundOf, gene, moistureAt } from '../simulation/world.ts'
-import type { Entity, World } from '../simulation/world.ts'
+import { compoundOf, moistureAt } from '../simulation/world.ts'
+import type { World } from '../simulation/world.ts'
 import {
-  crossing, crossingY, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones,
+  crossing, crossingY, foundingRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
 } from '../simulation/terrain.ts'
-import type { Habitat, Point } from '../simulation/terrain.ts'
+import type { Point } from '../simulation/terrain.ts'
 
 export type Layer = 'terrain' | 'moisture' | 'chemistry'
 export type Camera = { center: Point; scale: number }
-export const centerOfMap = { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 }
-export const fitCamera = { center: centerOfMap, scale: 1 }
+const centerOfMap = { x: foundingRegion.x, y: foundingRegion.y }
+export const fitCamera: Camera = { center: centerOfMap, scale: 1 }
 type RGB = [number, number, number]
 
 const landPalette: [number, RGB][] = [
@@ -130,15 +129,6 @@ export function getAtlas() {
   return cachedAtlas
 }
 
-export function viewOf(width: number, height: number, camera: Camera) {
-  const scale = Math.min(width / WORLD_WIDTH, height / WORLD_HEIGHT) * camera.scale
-  return {
-    scale,
-    x: width / 2 - camera.center.x * scale,
-    y: height / 2 - camera.center.y * scale,
-  }
-}
-
 function zoneBoundaries(ctx: CanvasRenderingContext2D, world: World, layer: Layer) {
   if (layer !== 'moisture') return
   ctx.save()
@@ -171,156 +161,22 @@ function drawCrossing(ctx: CanvasRenderingContext2D, world: World) {
   ctx.restore()
 }
 
-function drawEntity(ctx: CanvasRenderingContext2D, world: World, entity: Entity, point: Point, layer: Layer) {
-  const { x, y } = point
-  const definition = species[entity.species]
-  const { color, habitat } = definition
-  if (entity.kind === 'flora') {
-    if (layer === 'chemistry' && entity.species === 'heather') {
-      const amount = compoundOf(entity)
-      const radius = 9 + amount * 23
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, radius)
-      glow.addColorStop(0, 'rgba(249, 161, 88, ' + (0.17 + amount * 0.55) + ')')
-      glow.addColorStop(1, 'rgba(223, 137, 80, 0)')
-      ctx.fillStyle = glow
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
-    }
-    const size = 1.2 + entity.biomass * 1.55
-    ctx.beginPath()
-    ctx.fillStyle = color + (habitat === 'sea' ? 'be' : '9a')
-    if (entity.species !== 'fern') {
-      ctx.moveTo(x, y - size)
-      ctx.lineTo(x + size, y)
-      ctx.lineTo(x, y + size)
-      ctx.lineTo(x - size, y)
-      ctx.closePath()
-    } else ctx.arc(x, y, size, 0, Math.PI * 2)
-    ctx.fill()
-    return
-  }
-
-  const young = ageOf(world, entity) < definition.maturity
-  const predator = species[entity.species].diet.mode === 'carnivore'
-  const radius = (predator ? 5 : entity.species === 'deer' ? 4.4 : 3.6) * (young ? 0.78 : 1) * (0.85 + gene(entity, 0) * 0.23)
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(entity.heading)
-  ctx.fillStyle = '#152a22ba'
-  ctx.beginPath()
-  ctx.ellipse(0.65, 0.65, radius + 1.9, radius * 0.71 + 1.5, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.ellipse(0, 0, radius, radius * 0.67, 0, 0, Math.PI * 2)
-  if (habitat === 'sea' && entity.species !== 'turtle') {
-    ctx.moveTo(-radius * 0.65, 0)
-    ctx.lineTo(-radius * 1.45, -radius * 0.75)
-    ctx.lineTo(-radius * 1.45, radius * 0.75)
-    ctx.closePath()
-  } else {
-    ctx.ellipse(radius * 0.88, 0, radius * 0.46, radius * 0.41, 0, 0, Math.PI * 2)
-  }
-  ctx.fill()
-  if (predator) {
-    ctx.strokeStyle = color
-    ctx.lineWidth = 0.8
-    ctx.beginPath()
-    ctx.arc(0, 0, radius + 1.9, -1.05, 1.05)
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function labelBiomes(ctx: CanvasRenderingContext2D, zoom: number, scale: number) {
-  ctx.save()
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.font = '600 ' + Math.max(10 / Math.sqrt(zoom), 8 / scale) + 'px "DM Sans Variable", sans-serif'
-  const labelLocations = {
-    forest: { x: 343, y: 119 },
-    valley: { x: 383, y: 383 },
-    island: { x: 811, y: 250 },
-    nacre: { x: 758, y: 76 },
-    ocean: { x: 709, y: 463 },
-  }
-  for (const zone of zoneIds) {
-    const { x, y } = labelLocations[zone]
-    const name = zones[zone].name.toLocaleUpperCase('es')
-    const width = ctx.measureText(name).width
-    const height = Math.max(23 / Math.sqrt(zoom), 13 / scale)
-    ctx.fillStyle = '#152b24c0'
-    ctx.beginPath()
-    ctx.roundRect(x - width / 2 - 9, y - height / 2, width + 18, height, 3)
-    ctx.fill()
-    ctx.fillStyle = '#e2e7c5'
-    ctx.fillText(name, x, y)
-  }
-  ctx.fillStyle = '#e2e7c5'
-  ctx.fillText('ISLA DE BRUMA', 219, 220)
-  ctx.restore()
-}
-
-export function paintMap(
-  ctx: CanvasRenderingContext2D, atlas: HTMLCanvasElement, world: World,
-  width: number, height: number, camera: Camera, layer: Layer,
-  entityId: number | null, positions: Map<number, Point>, habitat: Habitat | 'all',
-) {
-  const view = viewOf(width, height, camera)
-  ctx.fillStyle = '#0c1e25'
-  ctx.fillRect(0, 0, width, height)
-  ctx.save()
-  ctx.translate(view.x, view.y)
-  ctx.scale(view.scale, view.scale)
-  ctx.drawImage(atlas, -oceanMargin.x, -oceanMargin.y)
-  ctx.strokeStyle = '#9ac0bd32'
-  ctx.lineWidth = 1
-  ctx.strokeRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT)
-
+export function surfaceTexture(world: World, layer: Layer, canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  ctx.drawImage(getAtlas(), oceanMargin.x, oceanMargin.y, WORLD_WIDTH, WORLD_HEIGHT, 0, 0, WORLD_WIDTH, WORLD_HEIGHT)
   zoneBoundaries(ctx, world, layer)
   drawCrossing(ctx, world)
+  if (layer !== 'chemistry') return
   for (const id of world.active) {
     const entity = world.entities[id]
-    if (entity.kind === 'flora' && (id === entityId || habitat === 'all' || species[entity.species].habitat === habitat)) {
-      drawEntity(ctx, world, entity, entity, layer)
-    }
+    if (entity.kind !== 'flora' || entity.species !== 'heather') continue
+    const concentration = compoundOf(entity)
+    const radius = 9 + concentration * 23
+    const glow = ctx.createRadialGradient(entity.x, entity.y, 0, entity.x, entity.y, radius)
+    glow.addColorStop(0, 'rgba(249, 161, 88, ' + (0.17 + concentration * 0.55) + ')')
+    glow.addColorStop(1, 'rgba(223, 137, 80, 0)')
+    ctx.fillStyle = glow
+    ctx.fillRect(entity.x - radius, entity.y - radius, radius * 2, radius * 2)
   }
-  for (const id of world.active) {
-    const entity = world.entities[id]
-    if (entity.kind === 'fauna' && (id === entityId || habitat === 'all' || species[entity.species].habitat === habitat)) {
-      drawEntity(ctx, world, entity, positions.get(id) ?? entity, layer)
-    }
-  }
-  labelBiomes(ctx, camera.scale, view.scale)
-  ctx.restore()
-
-  const selected = entityId === null ? undefined : world.entities[entityId]
-  if (!selected || selected.died !== null) return
-  const point = positions.get(selected.id) ?? selected
-  const x = view.x + point.x * view.scale
-  const y = view.y + point.y * view.scale
-  ctx.strokeStyle = '#e2f8a1'
-  ctx.fillStyle = '#d9f28b24'
-  ctx.lineWidth = 1.3
-  ctx.beginPath()
-  ctx.arc(x, y, 11, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(x + 9, y - 7)
-  ctx.lineTo(x + 18, y - 16)
-  ctx.lineTo(x + 27, y - 16)
-  ctx.stroke()
-  const text = species[selected.species].name
-  ctx.font = '600 10px "DM Sans Variable", sans-serif'
-  const labelWidth = ctx.measureText(text).width + 16
-  ctx.fillStyle = '#18271feF'
-  ctx.beginPath()
-  ctx.roundRect(x + 25, y - 27, labelWidth, 21, 4)
-  ctx.fill()
-  ctx.strokeStyle = '#4b6643'
-  ctx.lineWidth = 1
-  ctx.stroke()
-  ctx.fillStyle = '#e8f2cb'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(text, x + 33, y - 16)
 }
