@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  advanceWorld, compoundOf, createWorld, introduce, mobility, offspringDispersalKm, setAllele, setClimate, setCrossing,
+  advanceWorld, compoundOf, createWorld, introduce, mobility, offspringDispersalKm, plantReproductionBoost,
+  setAllele, setClimate, setCrossing,
 } from '../.test-build/world.js'
 import { species, speciesIds } from '../.test-build/species.js'
 import { adultSize, individualSize, PLANET_RADIUS_KM } from '../.test-build/scale.js'
@@ -19,21 +20,28 @@ test('la semilla y las intervenciones determinan la partida, sin depender del ta
   assert.notDeepEqual(largerStep, advanceWorld(createWorld(907), 12))
 })
 
-test('plantas y animales conservan sus progenitores y los alelos heredados', () => {
+test('la fauna hereda de una pareja y la flora de una sola planta', () => {
   const world = advanceWorld(createWorld(), 20)
   const offspring = Object.values(world.entities).filter((entity) => entity.parents)
   assert(offspring.some((entity) => entity.kind === 'flora'))
   assert(offspring.some((entity) => entity.kind === 'fauna'))
   for (const child of offspring) {
     assert(child.generation > 1)
-    child.parents.forEach((parentId, strand) => {
-      const parent = world.entities[parentId]
+    assert.equal(child.parents.length, child.kind === 'fauna' ? 2 : 1)
+    if (child.kind === 'fauna') {
+      assert.equal(world.entities[child.parents[0]].sex, 'female')
+      assert.equal(world.entities[child.parents[1]].sex, 'male')
+      assert(['female', 'male'].includes(child.sex))
+    }
+    child.genome.forEach((chromosome, strand) => {
+      const parent = world.entities[child.parents[child.kind === 'fauna' ? strand : 0]]
       assert.equal(child.species, parent.species)
       assert(child.born > parent.born)
-      child.genome[strand].forEach((allele, locus) => {
+      chromosome.forEach((allele, locus) => {
         assert(allele >= 0 && allele <= 1)
         if (!child.mutations[strand].includes(locus)) {
-          assert(parent.genome.some((chromosome) => chromosome[locus] === allele))
+          if (child.kind === 'flora') assert.equal(allele, parent.genome[strand][locus])
+          else assert(parent.genome.some((inherited) => inherited[locus] === allele))
         }
       })
     })
@@ -54,6 +62,36 @@ test('la mordida cambia el estado químico del animal y la defensa de la planta'
   assert(plant.defense > 0)
   assert(compoundOf(plant) > compoundOf({ ...plant, defense: 0 }))
   assert(plant.biomass < initial.entities[plant.id].biomass)
+})
+
+test('una visita compatible impulsa temporalmente el brote de una planta aislada', () => {
+  const initial = createWorld()
+  const visited = advanceWorld(initial, 1)
+  const plantsWithVisits = Object.values(visited.entities).filter((entity) => entity.lastFacilitation)
+  for (const habitat of ['land', 'sea']) {
+    const plant = plantsWithVisits.find((entity) => species[entity.species].habitat === habitat)
+    assert(plant)
+    const visitor = visited.entities[plant.lastFacilitation.animalId]
+    assert.equal(visitor.species, species[plant.species].facilitator)
+    assert(distanceKm(plant, visitor) <= 0.032)
+    const days = habitat === 'land' ? 10 : 14
+    assert.deepEqual(plantReproductionBoost(visited, plant), { days, multiplier: 2 })
+    assert.deepEqual(plantReproductionBoost({ ...visited, day: visited.day + days }, plant), { days: 0, multiplier: 1 })
+  }
+
+  const heather = Object.values(initial.entities).find((entity) => entity.species === 'heather')
+  const deer = Object.values(initial.entities).find((entity) => entity.species === 'deer')
+  const parent = { ...heather, x: foundingRegion.x, y: foundingRegion.y, born: -60, lastReproduced: -50, biomass: 1 }
+  // The first draw for this seed lies between the base and boosted probabilities.
+  const isolated = { ...initial, rng: 2350, active: [parent.id], entities: { [parent.id]: parent }, mutationRate: 0 }
+  const boosted = { ...isolated, entities: { [parent.id]: { ...parent, lastFacilitation: { animalId: deer.id, day: 0 } } } }
+  assert.equal(advanceWorld(isolated, 1).active.length, 1)
+  const next = advanceWorld(boosted, 1)
+  const child = next.entities[next.active[1]]
+  assert.deepEqual(child.parents, [parent.id])
+  assert.deepEqual(child.genome, parent.genome)
+  assert.equal(child.lastFacilitation, null)
+  assert(advanceWorld(isolated, 30).active.length > 1)
 })
 
 test('una sequía local produce una trayectoria distinta y aísla la rama de referencia', () => {

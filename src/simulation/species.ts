@@ -22,7 +22,7 @@ type Common = {
 export type GrazingDiet = { mode: 'herbivore'; preferred: FloraId; bite: number; nutrition: number }
 export type HuntingDiet = { mode: 'carnivore'; prey: readonly FaunaId[] }
 type Fauna = Common & { kind: 'fauna'; movement: { kmPerHour: number; hoursPerDay: number }; diet: GrazingDiet | HuntingDiet }
-type Flora = Common & { kind: 'flora' } & (
+type Flora = Common & { kind: 'flora'; facilitator: FaunaId } & (
   { habitat: 'land' } | { habitat: 'sea'; depth: { min: number; max: number } }
 )
 
@@ -93,6 +93,7 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   },
   heather: {
     name: 'Brezo ámbar', kind: 'flora', habitat: 'land', color: '#e3b66b', maturity: 23, lifespan: 270,
+    facilitator: 'deer',
     breedingInterval: 34, fertility: 0.1, baseline: [0.57, 0.56, 0.55, 0.60], observedGene: 1,
     genes: ['Crecimiento', 'Defensa basal', 'Sensibilidad a mordidas', 'Dispersión'],
     descriptions: [
@@ -104,6 +105,7 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   },
   fern: {
     name: 'Helecho de agua', kind: 'flora', habitat: 'land', color: '#79d4ad', maturity: 16, lifespan: 178,
+    facilitator: 'hare',
     breedingInterval: 28, fertility: 0.1, baseline: [0.68, 0.50, 0.53, 0.55], observedGene: 2,
     genes: ['Crecimiento', 'Retención de agua', 'Tolerancia al daño', 'Dispersión'],
     descriptions: [
@@ -139,16 +141,19 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   },
   eelgrass: {
     name: 'Hierba de marea', kind: 'flora', habitat: 'sea', color: '#a9db83', maturity: 17, lifespan: 185,
+    facilitator: 'surgeon',
     breedingInterval: 25, fertility: 0.15, baseline: [0.67, 0.55, 0.56, 0.60], observedGene: 2,
     depth: { min: 0.02, max: 0.36 }, ...marinePlantGenes,
   },
   kelp: {
     name: 'Cinta dorada', kind: 'flora', habitat: 'sea', color: '#f2d084', maturity: 23, lifespan: 233,
+    facilitator: 'turtle',
     breedingInterval: 32, fertility: 0.12, baseline: [0.62, 0.52, 0.60, 0.60], observedGene: 2,
     depth: { min: 0.12, max: 0.64 }, ...marinePlantGenes,
   },
   seaflower: {
     name: 'Estrella salina', kind: 'flora', habitat: 'sea', color: '#e595b0', maturity: 20, lifespan: 198,
+    facilitator: 'turtle',
     breedingInterval: 29, fertility: 0.13, baseline: [0.57, 0.70, 0.57, 0.68], observedGene: 2,
     depth: { min: 0.27, max: 0.83 }, ...marinePlantGenes,
   },

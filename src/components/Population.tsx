@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, species, speciesIds } from '../simulation/species.ts'
 import type { SpeciesId } from '../simulation/species.ts'
-import { entityLabel } from '../simulation/world.ts'
+import { entityLabel, sexLabels } from '../simulation/world.ts'
 import type { Census, Reading, Sample, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
@@ -131,6 +131,10 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
     const entity = world.entities[id]
     return entity.species === selectedSpecies && (zone === 'all' || zone === entity.zone)
   }), [world.active, world.entities, selectedSpecies, zone])
+  const females = organisms.filter((id) => {
+    const entity = world.entities[id]
+    return entity.kind === 'fauna' && entity.sex === 'female'
+  }).length
 
   function release(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -199,13 +203,19 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
         <div className="data-content">
           <dl className="quick-facts population-size"><div><dt>Masa promedio adulta</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>Tamaño adulto promedio</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
+          {species[selectedSpecies].kind === 'fauna' && (
+            <p className="field-hint">{females} {females === 1 ? 'hembra' : 'hembras'} · {organisms.length - females} {organisms.length - females === 1 ? 'macho' : 'machos'}</p>
+          )}
           {organisms.length ? (
             <div className="organism-list" aria-label="Organismos vivos">
-              {organisms.map((id) => (
-                <button className="quiet-button" key={id} onClick={() => inspect(id)}>
-                  {entityLabel(world.entities[id])}<ArrowUpRight size={13} />
-                </button>
-              ))}
+              {organisms.map((id) => {
+                const entity = world.entities[id]
+                return (
+                  <button className="quiet-button" key={id} onClick={() => inspect(id)}>
+                    {entityLabel(entity)}{entity.kind === 'fauna' && ` · ${sexLabels[entity.sex]}`}<ArrowUpRight size={13} />
+                  </button>
+                )
+              })}
             </div>
           ) : <p className="small-empty">No quedan individuos vivos en esta zona.</p>}
           <form className="release-form" onSubmit={release}>

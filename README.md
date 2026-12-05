@@ -41,7 +41,7 @@ La compilación genera un sitio estático en `dist/` con rutas relativas, apto p
 | --- | --- |
 | Tiempo | Paso por día, salto de estación, pausa y velocidades de 1×, 5× y 20×. La barra espaciadora alterna reproducción y pausa. |
 | Ambiente | Lluvia y temperatura por zona terrestre, temperatura del agua, estaciones y un paso para la fauna terrestre entre Bruma y Junco. |
-| Herencia | Un par de cromosomas simulados, cuatro loci por especie, recombinación, mutación y registro de progenitores. Los efectos del modelo usan valores normalizados. |
+| Herencia | Un par de cromosomas simulados y cuatro loci por especie. Hay mutaciones en la descendencia de flora y fauna y recombinación en los animales. |
 | Flora y química | Crecimiento, biomasa y reproducción. Las mordidas del herbívoro inducen una defensa en el brezo. La dosis que acumula el animal afecta su digestión y depende de su tolerancia heredada. |
 | Observación | Globo 3D con ventanas flotantes, inspector de organismos, historial por especie y zona, bitácora y comparación entre una referencia y un experimento. Las gráficas guardan los últimos 360 días de simulación y la bitácora conserva tus intervenciones durante toda la partida. |
 
@@ -54,6 +54,12 @@ La partida empieza en el día 0. Las trece especies fundadoras ocupan un radio d
 El ritmo de marcha o nado de cada especie se combina con sus horas activas por día. La edad, la energía y el gen de movilidad ajustan el alcance individual. El inspector muestra el ritmo estimado, el alcance diario, la distancia del último día simulado y el recorrido acumulado desde la incorporación del animal al mundo. La flora permanece en su lugar y coloniza nuevas ubicaciones mediante su descendencia.
 
 Los ritmos de las especies ficticias son parámetros de diseño inspirados en órdenes de magnitud observados en fauna. Los desplazamientos de campo varían según el individuo, el entorno y la frecuencia de medición. [Seguimiento GPS de ciervos](https://ica-proc.copernicus.org/articles/4/51/2021/) · [Seguimiento de movimientos de zorros](https://pmc.ncbi.nlm.nih.gov/articles/PMC9482768/)
+
+## Reproducción y linaje
+
+Cada animal tiene un sexo individual, macho o hembra, visible en el inspector y en Poblaciones. La reproducción requiere una hembra y un macho de la misma especie, maduros, próximos y con energía suficiente. La cría hereda un cromosoma simulado de cada uno. En Linaje puedes abrir las fichas de la madre y del padre.
+
+Todas las plantas pueden reproducirse asexualmente aunque crezcan aisladas. Cada brote copia los dos cromosomas de su planta de origen, con posibilidad de mutaciones. Las visitas de fauna compatible duplican la probabilidad diaria de brotar cuando se cumplen los requisitos de madurez, biomasa, clima y espacio. El efecto dura 10 días simulados en tierra y 14 en el mar. Una nueva visita renueva el plazo. El inspector muestra la especie facilitadora, el tiempo restante y el último visitante. El ciervo favorece al brezo, la liebre al helecho, el pez cirujano a la hierba de marea y la tortuga a la cinta dorada y a la estrella salina.
 
 ## Stack y estructura
 
@@ -69,6 +75,6 @@ Los ritmos de las especies ficticias son parámetros de diseño inspirados en ó
 
 ## Evolución del proyecto
 
-Los siguientes pasos contemplan dispersión de semillas por animales, polinización, más relaciones entre especies y escenarios guiados. La persistencia de partidas se podrá incorporar sobre el estado serializable del motor cuando el proyecto necesite una base de datos.
+Los siguientes pasos contemplan dispersión de semillas por animales, más relaciones entre especies y escenarios guiados. La persistencia de partidas se podrá incorporar sobre el estado serializable del motor cuando el proyecto necesite una base de datos.
 
 La licencia del proyecto se definirá antes de su publicación.

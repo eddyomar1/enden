@@ -2,7 +2,7 @@ import { ArrowDownRight, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Penci
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, isApex, species, speciesIds } from '../simulation/species.ts'
-import { ageOf, compoundOf, digestiveActivity, entityLabel, gene, mobility, offspringDispersalKm } from '../simulation/world.ts'
+import { ageOf, compoundOf, digestiveActivity, entityLabel, gene, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
 import type { Entity, World } from '../simulation/world.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
 import { depthAt, zones } from '../simulation/terrain.ts'
@@ -38,6 +38,9 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const average = adultSize[entity.species]
   const size = individualSize(world, entity)
   const travel = entity.kind === 'fauna' ? mobility(world, entity) : null
+  const boost = entity.kind === 'flora' ? plantReproductionBoost(world, entity) : null
+  const visit = entity.kind === 'flora' ? entity.lastFacilitation : null
+  const visitor = visit && world.entities[visit.animalId]
   const distance = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
   const marine = definition.habitat === 'sea'
   const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
@@ -65,6 +68,14 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <dl className="quick-facts">
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
+        <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' ? 'Sexual' : 'Asexual'}</dd></div>
+        {entity.kind === 'flora' && boost && (
+          <>
+            <div><dt>Fauna facilitadora</dt><dd>{species[species[entity.species].facilitator].name}</dd></div>
+            <div><dt>Impulso reproductivo</dt><dd>{boost.days > 0
+              ? `×${boost.multiplier} · ${boost.days} ${boost.days === 1 ? 'día' : 'días'}` : 'Inactivo'}</dd></div>
+          </>
+        )}
         <div><dt>Masa promedio adulta</dt><dd>{formatMass(average.massKg)}</dd></div>
         <div><dt>Masa estimada</dt><dd>{formatMass(size.massKg)}</dd></div>
         <div><dt>Tamaño adulto promedio</dt><dd>{formatLength(average.lengthM)}</dd></div>
@@ -96,6 +107,15 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
           <ArrowDownRight size={17} />
         </button>
       ) : <p className="small-empty">Todavía no se registran interacciones.</p>}
+      {visit && visitor && (
+        <button className="contact-card" onClick={() => onSelect(visitor.id)}>
+          <span>
+            <small>Última visita facilitadora · día {visit.day}</small>
+            <strong>{species[visitor.species].name} · {entityLabel(visitor)}</strong>
+          </span>
+          <ArrowDownRight size={17} />
+        </button>
+      )}
     </>
   )
 }
@@ -169,7 +189,7 @@ function Genotype({ world, entity, onSelect, onEdit }: {
         <div className="gene-parents">
           {entity.parents.map((id, index) => (
             <button key={id} className="quiet-button" onClick={() => onSelect(id)}>
-              {index === 0 ? 'A' : 'B'} de {entityLabel(world.entities[id])}<ChevronRight size={13} />
+              {entity.kind === 'flora' ? 'A y B' : index === 0 ? 'A' : 'B'} de {entityLabel(world.entities[id])}<ChevronRight size={13} />
             </button>
           ))}
         </div>
@@ -186,12 +206,12 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
   const parents = entity.parents?.map((id) => world.entities[id]) ?? []
   return (
     <div className="genealogy">
-      <div className="subheading">Progenitores</div>
+      <div className="subheading">{entity.kind === 'flora' ? 'Planta de origen' : 'Progenitores'}</div>
       {parents.length ? (
         <div className="ancestor-row">
-          {parents.map((parent) => (
+          {parents.map((parent, index) => (
             <button className="ancestor" key={parent.id} onClick={() => onSelect(parent.id)}>
-              <span>{entityLabel(parent)}</span>
+              <span>{entity.kind === 'fauna' && (index === 0 ? 'Madre · ' : 'Padre · ')}{entityLabel(parent)}</span>
               <small>{parent.died === null ? 'Con vida' : 'Sin vida'} · gen. {parent.generation}</small>
             </button>
           ))}
@@ -240,7 +260,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
           <div className="specimen-title">
             <div>
               <h3>{species[entity.species].name}</h3>
-              <p>{organismRole(entity)} <span>·</span> {zones[entity.zone].name}</p>
+              <p>{organismRole(entity)} <span>·</span> {entity.kind === 'fauna' && <>{sexLabels[entity.sex]} <span>·</span> </>}{zones[entity.zone].name}</p>
             </div>
             <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
           </div>
