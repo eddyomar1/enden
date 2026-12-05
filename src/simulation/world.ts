@@ -1,6 +1,8 @@
-import { isFauna, species, speciesIds } from './species.ts'
-import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, SpeciesId } from './species.ts'
-import { bearingTo, destinationAt, distanceKm } from './geography.ts'
+import { isBasal, isFauna, scenarioSpecies, species, speciesIds } from './species.ts'
+import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, SpeciesId } from './species.ts'
+import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
+import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
+import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
@@ -40,6 +42,7 @@ export type Animal = Organism & {
   traveledTotalKm: number
   sex: 'female' | 'male'
   destination: 'valley' | 'island' | null
+  lineage: string | null
 }
 
 export type Plant = Organism & {
@@ -52,15 +55,16 @@ export type Plant = Organism & {
 
 export type Entity = Animal | Plant
 export type Climate = { rain: number; temperature: number }
-export type EventKind = 'ambiente' | 'nacimiento' | 'muerte' | 'interacción' | 'población'
+export type EventKind = 'ambiente' | 'nacimiento' | 'muerte' | 'interacción' | 'población' | 'especiación'
 export type WorldEvent = { id: number; day: number; kind: EventKind; text: string; zone?: ZoneId; entity?: number }
 
 export type Reading = { count: number; trait: number; compound: number }
 export type Census = Record<SpeciesId, Reading>
-export type Sample = { day: number; all: Census; zones: Record<ZoneId, Census> }
+export type Sample = { day: number; all: Census; zones: Record<ZoneId, Census>; lineages: Record<string, number> }
 
 export type World = {
   seed: number
+  scenario: Scenario
   rng: number
   day: number
   nextId: number
@@ -73,6 +77,9 @@ export type World = {
   events: WorldEvent[]
   interventions: WorldEvent[]
   history: Sample[]
+  lineages: Record<string, EvolvedSpecies>
+  nextLineage: number
+  pendingSplits: PendingSplit[]
 }
 
 const capacity = { land: { fauna: 167, flora: 430 }, sea: { fauna: 148, flora: 340 } }
@@ -81,6 +88,15 @@ const EVENT_LIMIT = 220
 const facilitationDays: Record<Habitat, number> = { land: 10, sea: 14 }
 const facilitatedFertilityMultiplier = 2
 export const sexLabels: Record<Animal['sex'], string> = { female: 'Hembra', male: 'Macho' }
+
+export function lineageName(lineage: EvolvedSpecies) {
+  return lineage.parent === null ? species[lineage.root].name : 'Especie ' + lineage.id
+}
+
+export function displayName(world: World, entity: Entity) {
+  const lineage = entity.kind === 'fauna' && entity.lineage ? world.lineages[entity.lineage] : undefined
+  return lineage ? lineageName(lineage) : species[entity.species].name
+}
 
 export function gene(entity: Birth, position: number) {
   return (entity.genome[0][position] + entity.genome[1][position]) / 2
@@ -129,7 +145,8 @@ export function mobility(world: World, animal: Animal) {
   const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
   const condition = clamp(animal.energy / 65, 0.28, 1)
   const speed = definition.movement.kmPerHour * (0.65 + 0.7 * gene(animal, 1)) * growth * condition
-  return { kmPerHour: speed, kmPerDay: speed * definition.movement.hoursPerDay }
+  const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
+  return { kmPerHour: speed, kmPerDay: speed * hours }
 }
 
 export function offspringDispersalKm(plant: Plant) {
@@ -146,7 +163,7 @@ export function plantReproductionBoost(world: World, plant: Plant) {
 
 function founderGenome(world: World, id: SpeciesId): Birth {
   function strand(): Chromosome {
-    return species[id].baseline.map((value) => clamp(value + between(world, -0.25, 0.25), 0.02, 0.98)) as Chromosome
+    return species[id].baseline.map((value) => clamp(value + between(world, -0.25, 0.25), 0.02, 0.98))
   }
   return { genome: [strand(), strand()], mutations: [[], []], parents: null, generation: 1 }
 }
@@ -156,16 +173,18 @@ function mutateChromosome(world: World, chromosome: Chromosome): [Chromosome, nu
   const genes = chromosome.map((allele, index) => {
     if (random(world) >= world.mutationRate) return allele
     mutations.push(index)
-    return clamp(allele + between(world, -0.24, 0.24), 0, 1)
-  }) as Chromosome
+    const variation = index >= 8 ? 0.18 : chromosome.length > 4 ? 0.32 : 0.24
+    return clamp(allele + between(world, -variation, variation), 0, 1)
+  })
   return [genes, mutations]
 }
 
 function gamete(world: World, parent: Animal) {
   const origin = random(world) < 0.5 ? 0 : 1
-  const crossover = random(world) < 0.45 ? Math.floor(between(world, 1, 4)) : 4
+  const length = parent.genome[origin].length
+  const crossover = random(world) < 0.45 ? Math.floor(between(world, 1, length)) : length
   const chromosome = parent.genome[origin].map((allele, index) =>
-    index < crossover ? allele : parent.genome[1 - origin][index]) as Chromosome
+    index < crossover ? allele : parent.genome[1 - origin][index])
   return mutateChromosome(world, chromosome)
 }
 
@@ -261,6 +280,7 @@ function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age 
         ...common, kind: 'fauna', species: id, energy: age ? between(world, 61, 95) : 72,
         load: 0, sex: random(world) < 0.5 ? 'female' : 'male',
         heading: between(world, 0, Math.PI * 2), destination: null, traveledTodayKm: 0, traveledTotalKm: 0,
+        lineage: isBasal(id) ? id : null,
       }
     : { ...common, kind: 'flora', species: id, biomass: age ? between(world, 0.55, 1) : 0.22, defense: 0, lastFacilitation: null }
   world.entities[entity.id] = entity
@@ -270,7 +290,7 @@ function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age 
 
 function log(world: World, kind: EventKind, message: string, zone?: ZoneId, entity?: number, manual = false) {
   const event = { id: world.nextEvent++, day: world.day, kind, text: message, zone, entity }
-  if (kind === 'ambiente' || manual) {
+  if (kind === 'ambiente' || kind === 'especiación' || manual) {
     world.interventions.push(event)
     return
   }
@@ -285,8 +305,10 @@ function census(): Census {
 function recordSample(world: World) {
   const all = census()
   const byZone = fromZones(census)
+  const lineages: Sample['lineages'] = {}
   for (const id of world.active) {
     const entity = world.entities[id]
+    if (entity.kind === 'fauna' && entity.lineage) lineages[entity.lineage] = (lineages[entity.lineage] ?? 0) + 1
     const trait = gene(entity, species[entity.species].observedGene)
     const compound = entity.kind === 'fauna' ? entity.load : compoundOf(entity)
     for (const reading of [all[entity.species], byZone[entity.zone][entity.species]]) {
@@ -303,25 +325,41 @@ function recordSample(world: World) {
     }
   }
   if (world.history.at(-1)?.day === world.day) world.history.pop()
-  world.history.push({ day: world.day, all, zones: byZone })
+  world.history.push({ day: world.day, all, zones: byZone, lineages })
   if (world.history.length > HISTORY_DAYS) world.history.shift()
 }
 
-export function createWorld(seed = DEFAULT_SEED): World {
+function colonyPosition(world: World, zone: 'valley' | 'island', index: number) {
+  const center = zone === 'valley' && index < 28 ? foundingRegion : zones[zone]
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const point = destinationAt(center, between(world, 0, Math.PI * 2), between(world, 0, 15))
+    if (zoneAt(point.x, point.y) === zone) return point
+  }
+  return zones[zone]
+}
+
+export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution'): World {
   const world: World = {
-    seed, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {},
+    seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {},
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
-    mutationRate: 0.035, crossingOpen: false, events: [], interventions: [], history: [],
+    mutationRate: scenario === 'evolution' ? 0.10 : 0.035, crossingOpen: false, events: [], interventions: [], history: [],
+    lineages: {}, nextLineage: 1, pendingSplits: [],
   }
   const counts: Record<SpeciesId, number> = {
+    crawler: 104, swimmer: 77,
     deer: 33, hare: 45, fox: 6, lynx: 4, heather: 145, fern: 140,
     surgeon: 44, turtle: 24, grouper: 8, shark: 4, eelgrass: 97, kelp: 78, seaflower: 65,
   }
-  for (const id of speciesIds) {
+  for (const id of scenarioSpecies[scenario]) {
+    if (isBasal(id)) world.lineages[id] = { id, root: id, parent: null, day: 0, specimen: null }
     const founders: Animal[] = []
     for (let index = 0; index < counts[id]; index++) {
-      const age = Math.floor(between(world, 12, 53))
-      const entity = addEntity(world, id, foundingPosition(world, id), founderGenome(world, id), age)
+      const age = Math.floor(between(world, 12, isBasal(id) ? 31 : 53))
+      const plantedOnJunco = scenario === 'evolution' && species[id].kind === 'flora'
+        && species[id].habitat === 'land' && index < counts[id] * 0.42
+      const point = id === 'crawler' ? colonyPosition(world, index < counts[id] / 2 ? 'valley' : 'island', index)
+        : plantedOnJunco ? colonyPosition(world, 'island', index) : foundingPosition(world, id)
+      const entity = addEntity(world, id, point, founderGenome(world, id), age)
       entity.lastReproduced = -Math.floor(between(world, 1, 35))
       if (entity.kind === 'fauna') founders.push(entity)
     }
@@ -330,7 +368,10 @@ export function createWorld(seed = DEFAULT_SEED): World {
       last.sex = last.sex === 'female' ? 'male' : 'female'
     }
   }
-  log(world, 'ambiente', 'Las trece especies parten de la Costa de Bruma y sus aguas cercanas.', 'valley')
+  const origin = scenario === 'evolution'
+    ? 'Dos colonias de reptantes comparten un mismo origen en Bruma y Junco. Los nadadores parten de la costa de Bruma.'
+    : 'Las trece especies parten de la Costa de Bruma y sus aguas cercanas.'
+  log(world, 'ambiente', origin, 'valley')
   recordSample(world)
   return world
 }
@@ -339,6 +380,7 @@ function copyWorld(world: World): World {
   return {
     ...world,
     entities: { ...world.entities },
+    lineages: { ...world.lineages },
     active: [...world.active],
     history: [...world.history],
     events: [...world.events],
@@ -429,7 +471,7 @@ function useCrossing(world: World, animal: Animal, budget: number) {
   }
   const midpoint = (crossing.west + crossing.east) / 2
   if (!animal.destination && Math.abs(animal.y - crossing.y) < 38
-      && Math.abs(animal.x - midpoint) < 120 && animal.energy > 76 && budget >= 5
+      && Math.abs(animal.x - midpoint) < 120 && animal.energy > 76 && budget >= (isBasal(animal.species) ? 0.7 : 5)
       && random(world) < 0.015) {
     animal.destination = animal.zone === 'island' ? 'valley' : 'island'
   }
@@ -452,7 +494,7 @@ function useCrossing(world: World, animal: Animal, budget: number) {
 }
 
 function facilitateReproduction(world: World, animal: Animal, plant: Plant) {
-  if (animal.species !== species[plant.species].facilitator) return
+  if (!isBasal(animal.species) && animal.species !== species[plant.species].facilitator) return
   const wasActive = plantReproductionBoost(world, plant).days > 0
   plant.lastFacilitation = { animalId: animal.id, day: world.day }
   if (!wasActive) {
@@ -471,7 +513,7 @@ function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet,
   let target: Plant | undefined
   let best = 0
   for (const plant of plants) {
-    if (plant.died !== null || plant.biomass < 0.13 || !sameIsland(animal, plant)) continue
+    if (plant.died !== null || plant.biomass < 0.13 || !sameIsland(animal, plant) || latitudeSeparationKm(animal, plant) > range) continue
     const separation = distanceKm(animal, plant)
     if (separation > range) continue
     const preference = plant.species === diet.preferred ? 0.24 : 0
@@ -514,17 +556,20 @@ function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet,
   else facilitateReproduction(world, animal, target)
 }
 
-function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDiet, stride: number) {
-  if (predator.energy > 50) {
+function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDiet | null, stride: number) {
+  if (diet && predator.energy > 50) {
     wander(world, predator, stride * 0.24)
-    return
+    return true
   }
   const range = 2 + stride * (1.2 + gene(predator, 3) * 1.4)
   let prey: Animal | undefined
   let best = -Infinity
   for (const candidate of animals) {
-    const preference = diet.prey.indexOf(candidate.species)
-    if (preference < 0 || candidate.died !== null || !sameIsland(predator, candidate)) continue
+    if (candidate.id === predator.id || candidate.died !== null || !sameIsland(predator, candidate)
+      || latitudeSeparationKm(predator, candidate) > range) continue
+    const relativeSize = (0.45 + gene(candidate, 0) * 1.5) * Math.max(0.45, Math.min(1, ageOf(world, candidate) / species[candidate.species].maturity))
+    const preference = diet ? diet.prey.indexOf(candidate.species) : relativeSize < (0.45 + gene(predator, 0) * 1.5) * 0.76 ? 0 : -1
+    if (preference < 0) continue
     const separation = distanceKm(predator, candidate)
     if (separation > range) continue
     const score = 1 - separation / range - preference * 0.17 + (1 - candidate.energy / 100) * 0.20
@@ -533,26 +578,26 @@ function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDi
     prey = candidate
   }
   if (!prey) {
-    wander(world, predator, stride)
-    return
+    if (diet) wander(world, predator, stride)
+    return Boolean(diet)
   }
 
   moveTowards(world, predator, prey, stride)
   const separation = distanceKm(predator, prey)
-  if (separation > 0.045) return
+  if (separation > 0.045) return true
   const marine = species[predator.species].habitat === 'sea'
   const midpoint = destinationAt(predator, bearingTo(predator, prey), separation / 2)
   const midwayOnLand = onLand(midpoint.x, midpoint.y)
-  if (marine === midwayOnLand) return
+  if (marine === midwayOnLand) return true
   const chance = clamp(0.24 + gene(predator, 2) * 0.58 - gene(prey, 1) * 0.24, 0.10, 0.77)
-  if (random(world) >= chance) return
+  if (random(world) >= chance) return true
 
   predator.energy = Math.min(100, predator.energy + 55 + gene(prey, 0) * 31)
   predator.contact = { kind: 'hunt', id: prey.id, day: world.day }
   prey.contact = { kind: 'preyed', id: predator.id, day: world.day }
   die(world, prey, 'depredación')
-  log(world, 'interacción', species[predator.species].name + ' ' + entityLabel(predator)
-    + ' cazó a ' + species[prey.species].name.toLowerCase() + ' ' + entityLabel(prey) + '.', predator.zone, predator.id)
+  log(world, 'interacción', entityLabel(predator) + ' cazó a ' + entityLabel(prey) + '.', predator.zone, predator.id)
+  return true
 }
 
 function feed(world: World, animal: Animal, animals: Animal[], plants: Plant[], condition: number) {
@@ -568,6 +613,17 @@ function feed(world: World, animal: Animal, animals: Animal[], plants: Plant[], 
     + Math.max(0, animal.load - 0.18) * (6.4 - tolerance * 3.5)
   if (!marine && useCrossing(world, animal, stride)) return
 
+  if (isBasal(animal.species) && definition.diet.mode === 'herbivore') {
+    const traits = phenotype(animal)
+    // Background microbial food supports small animals while larger bodies still benefit from grazing or prey.
+    const biofilm = 5.8 + 3.4 * condition + 0.8 * localAdaptation(world, animal) - gene(animal, 6) * 1.8
+    animal.energy = Math.min(100, animal.energy + biofilm)
+    if (animal.energy < (traits.diet === 'hunter' ? 90 : 72) && traits.diet !== 'grazer'
+      && random(world) < (traits.diet === 'hunter' ? 0.78 : 0.37) && hunt(world, animal, animals, null, stride)) return
+    graze(world, animal, plants, definition.diet, stride * (traits.roaming === 'resident' ? 0.72 : 1))
+    return
+  }
+
   if (definition.diet.mode === 'carnivore') hunt(world, animal, animals, definition.diet, stride)
   else graze(world, animal, plants, definition.diet, stride)
 }
@@ -580,22 +636,95 @@ function readyToReproduce(world: World, entity: Entity) {
 
 function reproduceAnimals(world: World, animals: Animal[], habitat: Habitat) {
   let count = animals.filter((animal) => animal.died === null).length
+  const islandCounts = new Map<string | null, number>()
+  const islandAdaptation = new Map<string | null, number>()
+  const adaptation = new Map<number, number>()
+  for (const animal of animals) {
+    if (animal.died !== null) continue
+    const island = zones[animal.zone].island
+    islandCounts.set(island, (islandCounts.get(island) ?? 0) + 1)
+    if (isBasal(animal.species)) {
+      const match = localAdaptation(world, animal)
+      adaptation.set(animal.id, match)
+      islandAdaptation.set(island, (islandAdaptation.get(island) ?? 0) + match)
+    }
+  }
+  for (const [island, sum] of islandAdaptation) islandAdaptation.set(island, sum / (islandCounts.get(island) ?? 1))
   for (const mother of animals) {
     if (count >= capacity[habitat].fauna) break
     const definition = species[mother.species]
+    const basal = isBasal(mother.species)
+    const island = zones[mother.zone].island
+    const localCount = islandCounts.get(island) ?? 0
+    const localMean = islandAdaptation.get(island) ?? 0
+    const fertility = basal ? clamp(0.32 + 0.57 * (adaptation.get(mother.id) ?? 0) / (0.05 + localMean), 0.32, 1.25) : 1
     if (!readyToReproduce(world, mother) || mother.sex !== 'female' || mother.energy < 73
-      || random(world) >= definition.fertility || (habitat === 'land' && !onLand(mother.x, mother.y))) continue
-    const father = animals.find((candidate) => candidate.species === mother.species && candidate.sex === 'male'
-      && candidate.died === null && candidate.energy > 52 && ageOf(world, candidate) >= definition.maturity
-      && sameIsland(candidate, mother) && distanceKm(candidate, mother) < 2.4
-      && (habitat !== 'land' || onLand(candidate.x, candidate.y)))
-    if (!father) continue
+      || (basal && habitat === 'land' && localCount >= 78)
+      || random(world) >= definition.fertility * fertility
+      || (habitat === 'land' && !onLand(mother.x, mother.y))) continue
+    let father: Animal | undefined
+    let best = 0
+    let chance = 0
+    const mateRange = basal ? 4 : 2.4
+    for (const candidate of animals) {
+      if (candidate.species !== mother.species || candidate.sex !== 'male' || candidate.died !== null
+        || candidate.energy <= 52 || ageOf(world, candidate) < definition.maturity || !sameIsland(candidate, mother)
+        || latitudeSeparationKm(candidate, mother) >= mateRange
+        || (habitat === 'land' && !onLand(candidate.x, candidate.y))) continue
+      const separation = distanceKm(candidate, mother)
+      if (separation >= mateRange) continue
+      if (!basal) { father = candidate; break }
+      const distance = geneticDistance(mother, candidate)
+      if (distance === null) continue
+      const compatibility = compatibilityAt(distance)
+      const score = compatibility * (0.25 + 0.75 * (adaptation.get(candidate.id) ?? 0)) * (1 - separation / 11)
+      if (score > best) { father = candidate; best = score; chance = compatibility }
+    }
+    if (!father || (basal && random(world) >= chance)) continue
     const child = addEntity(world, mother.species, mother, inheritFromPair(world, mother, father))
-    mother.energy -= 30
+    if (child.kind === 'fauna') child.lineage = mother.lineage
+    mother.energy -= basal ? 17 : 30
     mother.lastReproduced = world.day
     count++
+    islandCounts.set(island, localCount + 1)
     log(world, 'nacimiento', 'Nació ' + entityLabel(child) + ', ' + definition.name.toLowerCase() + '.', child.zone, child.id)
   }
+}
+
+function trackSpecies(world: World, animals: Animal[]) {
+  const groups = reproductiveGroups(animals.filter((animal) => animal.died === null && animal.lineage))
+  const seen = new Set<string>()
+  const pending: PendingSplit[] = []
+  for (const group of groups) {
+    const tally = new Map<string, number>()
+    for (const { lineage } of group) {
+      if (lineage) tally.set(lineage, (tally.get(lineage) ?? 0) + 1)
+    }
+    const ancestry = [...tally].sort((first, second) => second[1] - first[1]).map(([id]) => id)
+    let lineage = ancestry.find((id) => !seen.has(id))
+    if (!lineage) {
+      const mature = group.filter((animal) => ageOf(world, animal) >= species[animal.species].maturity)
+      const representative = mature.find((animal) => animal.generation >= 3)
+      if (!representative || group.length < 5 || !mature.some((animal) => animal.sex === 'female')
+        || !mature.some((animal) => animal.sex === 'male') || !isBasal(representative.species)) continue
+      const ids = new Set(group.map((animal) => animal.id))
+      const parent = ancestry[0]
+      const previous = world.pendingSplits.find((split) => split.parent === parent
+        && split.members.filter((id) => ids.has(id)).length >= Math.min(split.members.length, ids.size) * 0.5)
+      const day = previous?.day ?? world.day
+      if (world.day - day < 24) {
+        pending.push({ parent, day, members: [...ids] })
+        continue
+      }
+      lineage = 'E-' + String(world.nextLineage++).padStart(2, '0')
+      const entry = { id: lineage, root: representative.species, parent, day: world.day, specimen: representative.id }
+      world.lineages[lineage] = entry
+      log(world, 'especiación', lineageName(entry) + ' se separó reproductivamente de ' + lineageName(world.lineages[entry.parent]) + '.', representative.zone, representative.id)
+    }
+    seen.add(lineage)
+    for (const animal of group) animal.lineage = lineage
+  }
+  world.pendingSplits = pending
 }
 
 function reproducePlants(world: World, plants: Plant[], conditions: Record<ZoneId, number>, habitat: Habitat) {
@@ -612,7 +741,8 @@ function reproducePlants(world: World, plants: Plant[], conditions: Record<ZoneI
     const zone = zoneAt(point.x, point.y)
     if (zones[zone].island !== zones[parent.zone].island || conditions[zone] < 0.31) continue
     if (habitat === 'sea' && !suitableDepth(parent.species, depthAt(point.x, point.y))) continue
-    const crowding = plants.filter((candidate) => candidate.died === null && distanceKm(candidate, point) < 0.16).length
+    const crowding = plants.filter((candidate) => candidate.died === null && latitudeSeparationKm(candidate, point) < 0.16
+      && distanceKm(candidate, point) < 0.16).length
     if (crowding > 4) continue
     const offspring = addEntity(world, parent.species, point, inheritFromPlant(world, parent))
     parent.biomass -= 0.11
@@ -652,6 +782,12 @@ function advanceDay(world: World) {
     reproducePlants(world, plants, conditions, habitat)
   }
   world.active = world.active.filter((id) => world.entities[id].died === null)
+  if (world.scenario === 'evolution' && world.day % 12 === 0) {
+    trackSpecies(world, world.active.flatMap((id) => {
+      const entity = world.entities[id]
+      return entity.kind === 'fauna' ? [entity] : []
+    }))
+  }
   recordSample(world)
 }
 
@@ -707,7 +843,7 @@ export function setMutationRate(world: World, rate: number): World {
 
 export function setAllele(world: World, id: number, strand: 0 | 1, locus: number, value: number): World {
   const entity = world.entities[id]
-  if (!entity || entity.died !== null || !Number.isInteger(locus) || locus < 0 || locus > 3) return world
+  if (!entity || entity.died !== null || !Number.isInteger(locus) || locus < 0 || locus >= entity.genome[strand].length) return world
   if (!Number.isFinite(value)) return world
   const bounded = clamp(value, 0, 1)
   if (entity.genome[strand][locus] === bounded) return world
@@ -725,7 +861,7 @@ export function setAllele(world: World, id: number, strand: 0 | 1, locus: number
 
 export function introduce(world: World, id: SpeciesId, zone: ZoneId, count: number): World {
   const { habitat, kind, maturity } = species[id]
-  if (habitat !== zones[zone].habitat) return world
+  if (!scenarioSpecies[world.scenario].includes(id) || habitat !== zones[zone].habitat) return world
   const occupied = world.active.filter((entityId) => {
     const entity = world.entities[entityId]
     return entity.kind === kind && species[entity.species].habitat === habitat

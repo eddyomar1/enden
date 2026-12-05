@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { species } from '../simulation/species.ts'
 import { gene } from '../simulation/world.ts'
-import type { Entity } from '../simulation/world.ts'
+import type { Animal, Entity } from '../simulation/world.ts'
+import { phenotype } from '../simulation/evolution.ts'
 
 function fill(ctx: CanvasRenderingContext2D, shape: string, color: string | CanvasGradient) {
   ctx.fillStyle = color
@@ -14,6 +15,47 @@ function line(ctx: CanvasRenderingContext2D, shape: string, color: string, width
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   ctx.stroke(new Path2D(shape))
+}
+
+function basal(ctx: CanvasRenderingContext2D, animal: Animal) {
+  const form = phenotype(animal)
+  const swimming = animal.species === 'swimmer'
+  const length = 51 * form.lengthFactor
+  const width = 32 * form.bodyRatio
+  const actionColor = form.diet === 'hunter' ? '#eaaa89' : form.diet === 'omnivore' ? '#f8ddaa' : '#c8e3b3'
+  ctx.save()
+  ctx.translate(153, 76)
+  for (const side of [-1, 1]) {
+    for (let index = 0; index < form.appendages; index++) {
+      const x = length * (0.38 - index * 0.48)
+      const base = width * side * 0.78
+      const end = base + 42 * form.limbLength * side
+      if (swimming) fill(ctx, `M${x + 5} ${base} Q${x - 1} ${end} ${x - 26} ${end} L${x - 15} ${base} Z`, form.color)
+      else line(ctx, `M${x} ${base} Q${x - 7} ${end} ${x - 18} ${end}`, form.color, 3.6)
+    }
+    line(ctx, `M${length * 0.82} ${side * 6} Q${length + 33 * form.antennaLength} ${side * 6} ${length + 49 * form.antennaLength} ${side * 23}`, actionColor, 1.8)
+  }
+  const skin = ctx.createLinearGradient(0, -width, 0, width)
+  skin.addColorStop(0, form.color)
+  skin.addColorStop(1, '#47645b')
+  ctx.fillStyle = skin
+  ctx.beginPath()
+  ctx.ellipse(0, 0, length, width, 0, 0, Math.PI * 2)
+  ctx.fill()
+  for (let index = 0; index < form.markings; index++) {
+    const x = -length * 0.65 + index * length * 1.07 / form.markings
+    line(ctx, `M${x} ${-width * 0.74} Q${x + 9} 0 ${x} ${width * 0.74}`, '#263c4080', Math.max(1.2, width * 0.19))
+  }
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = '#1f3031'
+    ctx.beginPath()
+    ctx.arc(length * 0.74, side * 6, 2 + form.antennaLength * 2, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  if (form.diet !== 'grazer') {
+    line(ctx, `M${length * 0.93} -4 l9 -5 M${length * 0.93} 4 l9 5`, actionColor, form.diet === 'hunter' ? 3.2 : 1.5)
+  }
+  ctx.restore()
 }
 
 function deer(ctx: CanvasRenderingContext2D) {
@@ -203,6 +245,8 @@ export function Portrait({ entity }: { entity: Entity }) {
     ctx.scale(scale, scale)
     ctx.translate(-160, -75)
     switch (entity.species) {
+      case 'crawler':
+      case 'swimmer': basal(ctx, entity); break
       case 'deer': deer(ctx); break
       case 'hare': hare(ctx); break
       case 'heather': heather(ctx); break

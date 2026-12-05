@@ -4,7 +4,8 @@ import type { PointerEvent, KeyboardEvent } from 'react'
 import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
 import { clamp, foundingRegion, longitudeDelta, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
 import type { Habitat, Point } from '../simulation/terrain.ts'
-import { habitatLabels, species, speciesIds } from '../simulation/species.ts'
+import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
+import { phenotype } from '../simulation/evolution.ts'
 import { individualSize, PLANET_RADIUS_KM } from '../simulation/scale.ts'
 import type { World } from '../simulation/world.ts'
 import { fitCamera, surfaceTexture } from './atlas.ts'
@@ -177,7 +178,8 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         const size = data.actualSize ? length * screen.pxPerMeter : clamp(5 + Math.log2(length * 5), 3, 10)
         if (size < 0.75 && id !== data.selected) continue
         const radius = size / 2
-        const color = species[entity.species].color
+        const traits = entity.kind === 'fauna' && isBasal(entity.species) ? phenotype(entity) : null
+        const color = traits?.color ?? species[entity.species].color
         ctx.fillStyle = color
         ctx.beginPath()
         if (entity.kind === 'flora') {
@@ -187,7 +189,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           ctx.lineTo(screen.x - radius, screen.y)
           ctx.closePath()
         } else {
-          ctx.ellipse(screen.x, screen.y, radius, radius * 0.58, 0, 0, Math.PI * 2)
+          ctx.ellipse(screen.x, screen.y, radius, radius * (traits?.bodyRatio ?? 0.58), 0, 0, Math.PI * 2)
         }
         ctx.fill()
         if (id === data.selected) {
@@ -393,7 +395,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           {layer === 'moisture' && <p>Ocre seco · turquesa húmedo</p>}
           {layer === 'chemistry' && <p>Brillo ámbar según la concentración del compuesto.</p>}
           <ul>
-            {speciesIds.filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
+            {scenarioSpecies[world.scenario].filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
               <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
             ))}
           </ul>

@@ -1,9 +1,11 @@
 import type { Habitat } from './terrain.ts'
 
-export type FaunaId = 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
+export type BasalId = 'crawler' | 'swimmer'
+export type Scenario = 'evolution' | 'classic'
+export type FaunaId = BasalId | 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
 export type FloraId = 'heather' | 'fern' | 'eelgrass' | 'kelp' | 'seaflower'
 export type SpeciesId = FaunaId | FloraId
-export type Chromosome = [number, number, number, number]
+export type Chromosome = number[]
 
 type Common = {
   name: string
@@ -14,7 +16,7 @@ type Common = {
   breedingInterval: number
   fertility: number
   baseline: Chromosome
-  observedGene: 1 | 2
+  observedGene: number
   genes: readonly string[]
   descriptions: readonly string[]
 }
@@ -66,7 +68,39 @@ const marinePlantGenes = {
   ],
 }
 
+const basalGenes = {
+  genes: ['Tamaño corporal', 'Apéndices', 'Digestión', 'Sentidos', 'Silueta', 'Pigmentación', 'Dieta', 'Exploración', 'Señal de cortejo', 'Ritmo de cortejo'],
+  descriptions: [
+    'Cambia el tamaño, la masa y la relación entre cazador y presa.',
+    'Alarga los apéndices y modifica la locomoción.',
+    'Modifica la digestión y la tolerancia al compuesto del brezo.',
+    'Alarga las antenas y amplía la búsqueda de alimento.',
+    'Cambia la proporción entre el largo y el ancho del cuerpo.',
+    'Cambia el color de la piel.',
+    'Afecta si busca vegetación, alterna fuentes de alimento o intenta cazar.',
+    'Modifica cuánto se desplaza al explorar.',
+    'Cambia el patrón del lomo y participa en el reconocimiento de pareja.',
+    'Ajusta la actividad al ambiente e influye en la compatibilidad reproductiva.',
+  ],
+}
+
+export function isBasal(id: SpeciesId): id is BasalId {
+  return id === 'crawler' || id === 'swimmer'
+}
+
 export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
+  crawler: {
+    name: 'Reptante ancestral', kind: 'fauna', habitat: 'land', color: '#dce49a', maturity: 10, lifespan: 77,
+    movement: { kmPerHour: 0.7, hoursPerDay: 2 }, diet: { mode: 'herbivore', preferred: 'fern', bite: 0.052, nutrition: 173 },
+    breedingInterval: 11, fertility: 0.56, baseline: [0.41, 0.33, 0.49, 0.34, 0.47, 0.46, 0.31, 0.39, 0.50, 0.50], observedGene: 6,
+    ...basalGenes,
+  },
+  swimmer: {
+    name: 'Nadador ancestral', kind: 'fauna', habitat: 'sea', color: '#83dadd', maturity: 12, lifespan: 82,
+    movement: { kmPerHour: 0.55, hoursPerDay: 3 }, diet: { mode: 'herbivore', preferred: 'eelgrass', bite: 0.045, nutrition: 195 },
+    breedingInterval: 12, fertility: 0.53, baseline: [0.38, 0.34, 0.48, 0.37, 0.43, 0.48, 0.32, 0.42, 0.50, 0.50], observedGene: 6,
+    ...basalGenes,
+  },
   deer: {
     name: 'Ciervo de bruma', kind: 'fauna', habitat: 'land', color: '#d6ed91', maturity: 25, lifespan: 150,
     movement: { kmPerHour: 2.6, hoursPerDay: 3 }, diet: { mode: 'herbivore', preferred: 'heather', bite: 0.106, nutrition: 143 },
@@ -160,6 +194,9 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
 }
 
 export const speciesIds = Object.keys(species) as SpeciesId[]
+export const evolutionSpecies = speciesIds.filter((id) => isBasal(id) || species[id].kind === 'flora')
+export const classicSpecies = speciesIds.filter((id) => !isBasal(id))
+export const scenarioSpecies: Record<Scenario, SpeciesId[]> = { evolution: evolutionSpecies, classic: classicSpecies }
 export const habitatLabels: Record<Habitat, string> = { land: 'Tierra', sea: 'Mar' }
 
 export function isFauna(id: SpeciesId): id is FaunaId {

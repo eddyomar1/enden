@@ -638,6 +638,13 @@ svg { flex-shrink: 0; }
   flex-wrap: wrap;
 }
 .data-content { padding: 14px 15px; }
+.speciation-panel { grid-column: 1 / -1; }
+.lineage-cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 7px; margin: 0; padding: 0; }
+.lineage-cards li { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 8px; border: 1px solid var(--line-soft); border-radius: 6px; font-size: 11px; }
+.lineage-cards small { display: block; color: var(--muted); margin-top: 3px; }
+.genetic-comparison { margin-bottom: 13px; }
+.genetic-comparison select { min-width: 0; width: 100%; }
+.genetic-comparison .specimen-portrait { position: static; display: block; margin-top: 5px; height: 96px; pointer-events: none; }
 .field { display: grid; gap: 5px; color: var(--muted); font-size: 11px; }
 .field.compact { display: flex; align-items: center; gap: 6px; }
 .field.compact select { padding-block: 4px; }

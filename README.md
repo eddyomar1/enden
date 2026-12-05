@@ -1,8 +1,18 @@
 # Enden
 
-Enden es un simulador de evolución para explorar cómo las decisiones, el ambiente y la herencia cambian un ecosistema. El escenario representa un planeta de 500.000 km² con tres islas continentales, Bruma, Junco y Nácar, y el mar que las rodea. El globo tiene un radio aproximado de 199,5 km. Puedes girarlo, acercarte a una isla y seleccionar individuos. En órbita se agrupan los organismos cercanos. Trece especies comparten el mundo.
+Enden es un simulador de evolución en un planeta de 500.000 km² con tres islas continentales, Bruma, Junco y Nácar. Puedes girar el globo, acercarte a una zona y seguir organismos individuales. La partida **Orígenes** empieza con criaturas sencillas y permite observar cómo se separan sus descendientes en especies.
 
-## Cadenas tróficas
+## Orígenes
+
+Dos colonias del mismo reptante ancestral parten de Bruma y Junco, separadas por mar. Un nadador ancestral ocupa las aguas de la Costa de Bruma. La flora terrestre y marina suministra alimento. El paso del bajío permite experimentar con la conexión entre las colonias terrestres. El escenario **Archipiélago clásico** está en **Guía de campo → Nuevo mundo**.
+
+Cada criatura ancestral tiene dos cromosomas simulados y diez loci. Sus alelos heredados cambian el tamaño, la silueta, los apéndices, las antenas, la pigmentación y el patrón del lomo. También cambian cuánto explora, qué tan lejos busca alimento y si alterna entre pastoreo y caza. Las condiciones de cada zona favorecen unas combinaciones hereditarias sobre otras.
+
+Para tener crías, dos individuos deben acercarse y cumplir los requisitos de sexo, madurez y energía. La similitud genética favorece la fecundación y una distancia genética de 22 % impide cruzarse. La distancia compara los alelos de ambos cromosomas y da más peso a la señal y al ritmo de cortejo. Un linaje recibe nombre de especie cuando mantiene durante al menos 24 días un grupo de cinco o más individuos, con adultos de ambos sexos y un representante de tercera generación o posterior, sin cruces genéticamente posibles que lo conecten al grupo de origen. Las especies se registran en **Poblaciones** y **Bitácora**. En **Genoma** puedes comparar cualquier criatura viva del escenario, un progenitor directo o los ejemplares conservados en el registro.
+
+La semilla, los cambios de entorno, la tasa de mutaciones y el movimiento influyen en el momento de la separación. La simulación puede mostrar extinción o mantener grupos compatibles. Los valores son reglas de juego sobre genomas abstractos.
+
+## Cadenas tróficas del escenario clásico
 
 | Hábitat | Flora | Herbívoros | Carnívoros |
 | --- | --- | --- | --- |
@@ -41,13 +51,13 @@ La compilación genera un sitio estático en `dist/` con rutas relativas, apto p
 | --- | --- |
 | Tiempo | Paso por día, salto de estación, pausa y velocidades de 1×, 5× y 20×. La barra espaciadora alterna reproducción y pausa. |
 | Ambiente | Lluvia y temperatura por zona terrestre, temperatura del agua, estaciones y un paso para la fauna terrestre entre Bruma y Junco. |
-| Herencia | Un par de cromosomas simulados y cuatro loci por especie. Hay mutaciones en la descendencia de flora y fauna y recombinación en los animales. |
+| Herencia | Un par de cromosomas simulados. Orígenes usa diez loci para las criaturas ancestrales. La flora y la fauna clásica usan cuatro. Hay mutación en la descendencia y recombinación en los animales. |
 | Flora y química | Crecimiento, biomasa y reproducción. Las mordidas del herbívoro inducen una defensa en el brezo. La dosis que acumula el animal afecta su digestión y depende de su tolerancia heredada. |
 | Observación | Globo 3D con ventanas flotantes, inspector de organismos, historial por especie y zona, bitácora y comparación entre una referencia y un experimento. Las gráficas guardan los últimos 360 días de simulación y la bitácora conserva tus intervenciones durante toda la partida. |
 
 Cada especie tiene una masa y un tamaño promedio adultos de referencia. La ficha también estima la masa y el tamaño del individuo a partir de su crecimiento, su biomasa o su constitución. La opción **Tamaño real** dibuja los cuerpos en proporción al planeta. A gran distancia puedes activar los marcadores ampliados para localizar individuos.
 
-La partida empieza en el día 0. Las trece especies fundadoras ocupan un radio de 48 km en la Costa de Bruma. La fauna y la flora terrestres empiezan en el Valle de Bruma y las especies marinas en las aguas cercanas a la profundidad apropiada. Las poblaciones se dispersan a medida que los animales exploran o buscan alimento y las plantas producen descendencia. Su estado vive en la memoria de la pestaña. Al recargar se inicia otro mundo con la semilla predeterminada. El botón de semilla permite repetir el estado inicial o crear otro. El modelo es lúdico y representa la química mediante concentraciones y reglas abstractas.
+La partida empieza en el día 0. En el escenario clásico, las trece especies fundadoras ocupan un radio de 48 km en la Costa de Bruma. Las poblaciones se dispersan a medida que los animales exploran o buscan alimento y las plantas producen descendencia. Su estado vive en la memoria de la pestaña. Al recargar se inicia Orígenes con la semilla predeterminada. El modelo representa la química mediante concentraciones y reglas abstractas.
 
 ## Movimiento
 
@@ -57,9 +67,9 @@ Los ritmos de las especies ficticias son parámetros de diseño inspirados en ó
 
 ## Reproducción y linaje
 
-Cada animal tiene un sexo individual, macho o hembra, visible en el inspector y en Poblaciones. La reproducción requiere una hembra y un macho de la misma especie, maduros, próximos y con energía suficiente. La cría hereda un cromosoma simulado de cada uno. En Linaje puedes abrir las fichas de la madre y del padre.
+Cada animal tiene un sexo individual, macho o hembra, visible en el inspector y en Poblaciones. La cría hereda un cromosoma simulado de cada progenitor. En Linaje puedes abrir las fichas de la madre y del padre. En el escenario clásico, el cruce requiere dos individuos de la misma especie.
 
-Todas las plantas pueden reproducirse asexualmente aunque crezcan aisladas. Cada brote copia los dos cromosomas de su planta de origen, con posibilidad de mutaciones. Las visitas de fauna compatible duplican la probabilidad diaria de brotar cuando se cumplen los requisitos de madurez, biomasa, clima y espacio. El efecto dura 10 días simulados en tierra y 14 en el mar. Una nueva visita renueva el plazo. El inspector muestra la especie facilitadora, el tiempo restante y el último visitante. El ciervo favorece al brezo, la liebre al helecho, el pez cirujano a la hierba de marea y la tortuga a la cinta dorada y a la estrella salina.
+Todas las plantas pueden reproducirse asexualmente aunque crezcan aisladas. Cada brote copia los dos cromosomas de su planta de origen, con posibilidad de mutaciones. Las visitas de fauna compatible duplican la probabilidad diaria de brotar cuando se cumplen los requisitos de madurez, biomasa, clima y espacio. El efecto dura 10 días simulados en tierra y 14 en el mar. Una nueva visita renueva el plazo. En Orígenes, los reptantes y nadadores son los facilitadores de su hábitat. En el escenario clásico, el ciervo favorece al brezo, la liebre al helecho, el pez cirujano a la hierba de marea y la tortuga a la cinta dorada y a la estrella salina.
 
 ## Stack y estructura
 

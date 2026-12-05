@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, CloudSun, FlaskConical, HeartPulse, Leaf, UsersRound } from 'lucide-react'
+import { ArrowUpRight, BookOpen, CloudSun, FlaskConical, GitFork, HeartPulse, Leaf, UsersRound } from 'lucide-react'
 import { useState } from 'react'
 import type { EventKind, World } from '../simulation/world.ts'
 import { zones } from '../simulation/terrain.ts'
@@ -9,6 +9,7 @@ const eventKinds = {
   muerte: { icon: HeartPulse, text: 'Muerte' },
   interacción: { icon: FlaskConical, text: 'Química' },
   población: { icon: UsersRound, text: 'Población' },
+  especiación: { icon: GitFork, text: 'Especiación' },
 }
 
 export function Journal({ world, inspect }: { world: World; inspect: (id: number) => void }) {

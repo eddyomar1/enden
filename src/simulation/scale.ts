@@ -1,11 +1,14 @@
-import { species } from './species.ts'
+import { isBasal, species } from './species.ts'
 import type { SpeciesId } from './species.ts'
+import { phenotype } from './evolution.ts'
 export { PLANET_RADIUS_KM } from './terrain.ts'
 import { ageOf, gene } from './world.ts'
 import type { Entity, World } from './world.ts'
 
 // Referencias de diseño para individuos adultos de las especies ficticias.
 export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> = {
+  crawler: { massKg: 0.075, lengthM: 0.13 },
+  swimmer: { massKg: 0.039, lengthM: 0.10 },
   deer: { massKg: 58, lengthM: 1.45 },
   hare: { massKg: 3.2, lengthM: 0.55 },
   fox: { massKg: 6.8, lengthM: 0.72 },
@@ -25,6 +28,10 @@ export function individualSize(world: World, entity: Entity) {
   const adult = adultSize[entity.species]
   const maturity = species[entity.species].maturity
   const growth = entity.kind === 'flora' ? entity.biomass : 0.16 + 0.84 * Math.min(1, ageOf(world, entity) / maturity)
+  if (entity.kind === 'fauna' && isBasal(entity.species)) {
+    const { lengthFactor, bodyRatio } = phenotype(entity)
+    return { massKg: adult.massKg * growth * lengthFactor ** 3 * (0.5 + bodyRatio), lengthM: adult.lengthM * Math.cbrt(growth) * lengthFactor }
+  }
   const massFactor = growth * (0.8 + gene(entity, 0) * 0.4)
   return { massKg: adult.massKg * massFactor, lengthM: adult.lengthM * Math.cbrt(massFactor) }
 }

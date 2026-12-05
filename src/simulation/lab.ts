@@ -1,6 +1,6 @@
 import { advanceWorld, createWorld, DAYS_PER_SEASON, DEFAULT_SEED, introduce, setAllele, setClimate, setCrossing, setMutationRate } from './world.ts'
 import type { Climate, Entity, Sample, World } from './world.ts'
-import type { SpeciesId } from './species.ts'
+import type { Scenario, SpeciesId } from './species.ts'
 import type { ZoneId } from './terrain.ts'
 
 export type Lab = { world: World; reference: World | null; forkDay: number | null; release: { species: SpeciesId; count: number } | null }
@@ -13,7 +13,7 @@ export type Action =
   | { type: 'introduce'; species: SpeciesId; zone: ZoneId; count: number }
   | { type: 'fork' }
   | { type: 'discard' }
-  | { type: 'reset'; seed: number }
+  | { type: 'reset'; seed: number; scenario: Scenario }
 
 export function reduce(lab: Lab, action: Action): Lab {
   const world = lab.world
@@ -41,7 +41,7 @@ export function reduce(lab: Lab, action: Action): Lab {
     case 'discard':
       return { ...lab, reference: null, forkDay: null }
     case 'reset':
-      return { world: createWorld(action.seed), reference: null, forkDay: null, release: null }
+      return { world: createWorld(action.seed, action.scenario), reference: null, forkDay: null, release: null }
   }
 }
 

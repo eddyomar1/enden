@@ -1,9 +1,9 @@
-import { ArrowUpRight, ChartNoAxesCombined, Leaf, Plus, UsersRound } from 'lucide-react'
+import { ArrowUpRight, ChartNoAxesCombined, GitFork, Leaf, Plus, UsersRound } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { habitatLabels, species, speciesIds } from '../simulation/species.ts'
-import type { SpeciesId } from '../simulation/species.ts'
-import { entityLabel, sexLabels } from '../simulation/world.ts'
+import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
+import type { Scenario, SpeciesId } from '../simulation/species.ts'
+import { entityLabel, lineageName, sexLabels } from '../simulation/world.ts'
 import type { Census, Reading, Sample, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
@@ -23,8 +23,8 @@ function seriesAt(sample: Sample, zone: ZoneFilter): Census {
   return zone === 'all' ? sample.all : sample.zones[zone]
 }
 
-function HistoryChart({ samples, zone, metric, focus, day }: {
-  samples: Sample[]; zone: ZoneFilter; metric: Metric; focus: SpeciesId; day: number
+function HistoryChart({ samples, zone, metric, focus, day, scenario }: {
+  samples: Sample[]; zone: ZoneFilter; metric: Metric; focus: SpeciesId; day: number; scenario: Scenario
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -51,7 +51,7 @@ function HistoryChart({ samples, zone, metric, focus, day }: {
     const bottom = size.height - 29
     const oldest = samples[0].day
     const newest = samples.at(-1)!.day
-    const peers = speciesIds.filter((id) => species[id].habitat === species[focus].habitat)
+    const peers = scenarioSpecies[scenario].filter((id) => species[id].habitat === species[focus].habitat)
     const max = metric === 'count'
       ? Math.max(20, Math.ceil(Math.max(...samples.flatMap((sample) => peers.map((id) => seriesAt(sample, zone)[id].count))) / 20) * 20)
       : 1
@@ -97,7 +97,7 @@ function HistoryChart({ samples, zone, metric, focus, day }: {
     ctx.lineTo(x(day), bottom)
     ctx.stroke()
     ctx.setLineDash([])
-  }, [samples, zone, metric, focus, day, size])
+  }, [samples, zone, metric, focus, day, size, scenario])
   return <canvas className="history-chart" ref={canvas} role="img" aria-label={'Historial de ' + metricLabels[metric].toLowerCase() + ' por especie. El selector de día permite consultar las cifras.'} />
 }
 
@@ -110,12 +110,52 @@ type Props = {
   notice: string
 }
 
+function EvolvedPopulations({ world, inspect }: Pick<Props, 'world' | 'inspect'>) {
+  const counts = world.history.at(-1)!.lineages
+  const representatives = new Map<string, number>()
+  for (const id of world.active) {
+    const entity = world.entities[id]
+    if (entity.kind === 'fauna' && entity.lineage && !representatives.has(entity.lineage)) representatives.set(entity.lineage, id)
+  }
+  const groups = Object.values(world.lineages).reverse()
+  return (
+    <section className="panel data-panel speciation-panel" aria-label="Especies y linajes">
+      <div className="sub-panel-head">
+        <div className="panel-title"><GitFork size={18} /><h2>Especies y linajes</h2></div>
+      </div>
+      <div className="data-content">
+        {groups.every((group) => !group.parent) && <p className="field-hint">Las especies nuevas aparecerán aquí cuando sus poblaciones queden aisladas genéticamente.</p>}
+        <ul className="lineage-cards">
+          {groups.map((group) => {
+            const parent = group.parent ? world.lineages[group.parent] : null
+            const representative = representatives.get(group.id) ?? group.specimen
+            return (
+              <li key={group.id}>
+                <div>
+                  <strong>{lineageName(group)} · {counts[group.id] ?? 0} vivos</strong>
+                  <small>{parent ? `Se separó de ${lineageName(parent)} el día ${group.day}` : 'Población ancestral'}</small>
+                </div>
+                {representative !== null && (
+                  <button className="quiet-button" onClick={() => inspect(representative)} aria-label={`Inspeccionar ${lineageName(group)}`}>
+                    {entityLabel(world.entities[representative])}<ArrowUpRight size={13} />
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+    </section>
+  )
+}
+
 export function Populations({ world, selectedSpecies, onSpecies, inspect, introduce, notice }: Props) {
   const [zone, setZone] = useState<ZoneFilter>('all')
   const [metric, setMetric] = useState<Metric>('count')
   const [historicalDay, setHistoricalDay] = useState<number | null>(null)
   const [releaseZone, setReleaseZone] = useState<ZoneId>('valley')
   const [count, setCount] = useState(5)
+  const catalogue = scenarioSpecies[world.scenario]
   const habitat = species[selectedSpecies].habitat
   const releaseZones = zoneIds.filter((id) => zones[id].habitat === habitat)
   const targetZone = releaseZones.includes(releaseZone) ? releaseZone : releaseZones[0]
@@ -126,7 +166,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
   const sample = samples.find((item) => item.day === day) ?? samples.at(-1)!
   const view = seriesAt(sample, zone)
   const lastWeek = seriesAt(samples.find((item) => item.day === sample.day - 7) ?? samples[0], zone)
-  const visibleSpecies = speciesIds.filter((id) => zone === 'all' || species[id].habitat === zones[zone].habitat)
+  const visibleSpecies = catalogue.filter((id) => zone === 'all' || species[id].habitat === zones[zone].habitat)
   const organisms = useMemo(() => world.active.filter((id) => {
     const entity = world.entities[id]
     return entity.species === selectedSpecies && (zone === 'all' || zone === entity.zone)
@@ -144,15 +184,16 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
   function changeZone(next: ZoneFilter) {
     setZone(next)
     if (next === 'all' || zones[next].habitat === habitat) return
-    const firstSpecies = speciesIds.find((id) => species[id].habitat === zones[next].habitat)
+    const firstSpecies = catalogue.find((id) => species[id].habitat === zones[next].habitat)
     if (firstSpecies) onSpecies(firstSpecies)
   }
 
   return (
     <div className="dashboard-grid">
+      {world.scenario === 'evolution' && <EvolvedPopulations world={world} inspect={inspect} />}
       <section className="panel data-panel">
         <div className="sub-panel-head">
-          <div className="panel-title"><ChartNoAxesCombined size={18} /><h2>Evolución de las poblaciones</h2></div>
+          <div className="panel-title"><ChartNoAxesCombined size={18} /><h2>{world.scenario === 'evolution' ? 'Poblaciones por origen' : 'Evolución de las poblaciones'}</h2></div>
           <label className="field compact"><span>Zona</span>
             <select aria-label="Zona de la gráfica" value={zone} onChange={(event) => changeZone(event.target.value as ZoneFilter)}>
               <option value="all">Todo el planeta</option>
@@ -169,7 +210,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             </div>
             <span>{habitatLabels[habitat]}</span>
           </div>
-          <HistoryChart samples={samples} zone={zone} metric={activeMetric} focus={selectedSpecies} day={sample.day} />
+          <HistoryChart samples={samples} zone={zone} metric={activeMetric} focus={selectedSpecies} day={sample.day} scenario={world.scenario} />
           <div className="history-scrub">
             <label htmlFor="history-day">Día <strong>{sample.day}</strong></label>
             <input id="history-day" aria-label="Día de la gráfica" type="range" min={oldest} max={world.day} value={sample.day} onChange={(event) => setHistoricalDay(Number(event.target.value))} />
@@ -201,7 +242,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           <div className="panel-title"><UsersRound size={18} /><h2>{species[selectedSpecies].name}</h2></div>
         </div>
         <div className="data-content">
-          <dl className="quick-facts population-size"><div><dt>Masa promedio adulta</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>Tamaño adulto promedio</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
+          <dl className="quick-facts population-size"><div><dt>{isBasal(selectedSpecies) ? 'Masa ancestral de referencia' : 'Masa promedio adulta'}</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>{isBasal(selectedSpecies) ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
           {species[selectedSpecies].kind === 'fauna' && (
             <p className="field-hint">{females} {females === 1 ? 'hembra' : 'hembras'} · {organisms.length - females} {organisms.length - females === 1 ? 'macho' : 'machos'}</p>

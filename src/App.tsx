@@ -11,7 +11,7 @@ import { Environment, Experiment, Guide, Modal, Restart } from './components/Dia
 import { fitCamera } from './components/atlas.ts'
 import { seasonOf } from './simulation/world.ts'
 import type { Entity, World } from './simulation/world.ts'
-import type { SpeciesId } from './simulation/species.ts'
+import type { Scenario, SpeciesId } from './simulation/species.ts'
 import { applyUpdate } from './simulation/lab.ts'
 import type { Action, LabUpdate } from './simulation/lab.ts'
 
@@ -22,9 +22,7 @@ const dialogTitles: Record<Dialog, string> = {
 }
 
 function initialSelection(world: World) {
-  const candidates = world.active.map((id) => world.entities[id]).filter((entity) => entity.species === 'deer' && entity.generation > 1 && entity.zone === 'valley')
-  return candidates.sort((first, second) => Math.hypot(first.x - 400, first.y - 277) - Math.hypot(second.x - 400, second.y - 277))[0]?.id
-    ?? world.active[0] ?? null
+  return world.active.find((id) => world.entities[id].kind === 'fauna') ?? world.active[0] ?? null
 }
 
 function Timeline({ day, running, speed, toggle, changeSpeed, step, nextSeason }: {
@@ -69,7 +67,7 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [following, setFollowing] = useState(false)
   const [camera, setCamera] = useState(fitCamera)
-  const [selectedSpecies, setSelectedSpecies] = useState<SpeciesId>('deer')
+  const [selectedSpecies, setSelectedSpecies] = useState<SpeciesId>('crawler')
 
   function dispatch(action: Action) {
     if (!worker.current) return
@@ -147,14 +145,14 @@ export default function App() {
     if (id !== null) inspect(id, true)
   }
 
-  function reset(seed: number) {
-    dispatch({ type: 'reset', seed })
+  function reset(seed: number, scenario: Scenario) {
+    dispatch({ type: 'reset', seed, scenario })
     setRunning(false)
     setSpeed(1)
     setCamera(fitCamera)
     setSelected(null)
     setFollowing(false)
-    setSelectedSpecies('deer')
+    setSelectedSpecies(scenario === 'evolution' ? 'crawler' : 'deer')
     setInspectorOpen(false)
     setDialog(null)
   }
@@ -208,7 +206,7 @@ export default function App() {
           onFork={() => { setRunning(false); dispatch({ type: 'fork' }) }} onDiscard={() => dispatch({ type: 'discard' })}
           onAdvance={() => advance(10)} onEnvironment={() => setDialog('environment')} />}
         {dialog === 'guide' && <Guide reset={() => setDialog('reset')} />}
-        {dialog === 'reset' && <Restart seed={world.seed} onReset={reset} />}
+        {dialog === 'reset' && <Restart seed={world.seed} scenario={world.scenario} onReset={reset} />}
       </Modal>}
     </div>
   )

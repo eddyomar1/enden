@@ -1,9 +1,10 @@
 import { ArrowDownRight, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { habitatLabels, isApex, species, speciesIds } from '../simulation/species.ts'
-import { ageOf, compoundOf, digestiveActivity, entityLabel, gene, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
-import type { Entity, World } from '../simulation/world.ts'
+import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
+import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
+import type { Animal, Entity, World } from '../simulation/world.ts'
+import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
 import { depthAt, zones } from '../simulation/terrain.ts'
 import { Portrait } from './Portrait.tsx'
@@ -43,6 +44,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const visitor = visit && world.entities[visit.animalId]
   const distance = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
   const marine = definition.habitat === 'sea'
+  const form = entity.kind === 'fauna' && isBasal(entity.species) ? phenotype(entity) : null
   const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
   const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
     : contact?.kind === 'preyed' ? 'Depredador'
@@ -71,15 +73,23 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' ? 'Sexual' : 'Asexual'}</dd></div>
         {entity.kind === 'flora' && boost && (
           <>
-            <div><dt>Fauna facilitadora</dt><dd>{species[species[entity.species].facilitator].name}</dd></div>
+            <div><dt>Fauna facilitadora</dt><dd>{world.scenario === 'evolution' ? (marine ? 'Nadadores' : 'Reptantes') : species[species[entity.species].facilitator].name}</dd></div>
             <div><dt>Impulso reproductivo</dt><dd>{boost.days > 0
               ? `×${boost.multiplier} · ${boost.days} ${boost.days === 1 ? 'día' : 'días'}` : 'Inactivo'}</dd></div>
           </>
         )}
-        <div><dt>Masa promedio adulta</dt><dd>{formatMass(average.massKg)}</dd></div>
+        <div><dt>{form ? 'Masa ancestral de referencia' : 'Masa promedio adulta'}</dt><dd>{formatMass(average.massKg)}</dd></div>
         <div><dt>Masa estimada</dt><dd>{formatMass(size.massKg)}</dd></div>
-        <div><dt>Tamaño adulto promedio</dt><dd>{formatLength(average.lengthM)}</dd></div>
+        <div><dt>{form ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(average.lengthM)}</dd></div>
         <div><dt>Tamaño estimado</dt><dd>{formatLength(size.lengthM)}</dd></div>
+        {form && (
+          <>
+            <div><dt>Dieta heredada</dt><dd>{form.diet === 'hunter' ? 'Cazadora' : form.diet === 'omnivore' ? 'Omnívora' : 'Pastoreadora'}</dd></div>
+            <div><dt>Exploración</dt><dd>{form.roaming === 'explorer' ? 'Explorador' : 'Residente'}</dd></div>
+            <div><dt>Apéndices</dt><dd>{form.appendages} {form.appendages === 1 ? 'par' : 'pares'} de {marine ? 'aletas' : 'patas'}</dd></div>
+            <div><dt>Patrón del lomo</dt><dd>{form.markings} {form.markings === 1 ? 'banda' : 'bandas'}</dd></div>
+          </>
+        )}
         {entity.kind === 'fauna' && travel ? (
           <>
             <div><dt>Ritmo en movimiento</dt><dd>{distance.format(travel.kmPerHour)} km/h</dd></div>
@@ -89,7 +99,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
           </>
         ) : entity.kind === 'flora' && <div><dt>Alcance habitual de dispersión</dt><dd>{distance.format(offspringDispersalKm(entity))} km</dd></div>}
       </dl>
-      {diet && (marine || diet.mode === 'carnivore') && (
+      {!form && diet && (marine || diet.mode === 'carnivore') && (
         <p className="diet-summary">
           <strong>{diet.mode === 'carnivore' ? 'Presas' : 'Planta preferida'}</strong>
           {diet.mode === 'carnivore' ? diet.prey.map((id) => species[id].name).join(' · ') : species[diet.preferred].name}
@@ -99,7 +109,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <button className="contact-card" onClick={() => onSelect(contact.id)}>
           <span>
             <small>{contactLabel} · día {contact.day}</small>
-            <strong>{species[world.entities[contact.id].species].name}</strong>
+            <strong>{displayName(world, world.entities[contact.id])}</strong>
             {contact.kind === 'grazing' && <small>{entity.kind === 'fauna'
               ? (marine ? '' : 'Dosis ' + percent(contact.dose) + ' · ') + 'digestión actual ' + percent(digestiveActivity(entity))
               : 'Biomasa consumida · ' + percent(contact.amount)}</small>}
@@ -111,7 +121,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <button className="contact-card" onClick={() => onSelect(visitor.id)}>
           <span>
             <small>Última visita facilitadora · día {visit.day}</small>
-            <strong>{species[visitor.species].name} · {entityLabel(visitor)}</strong>
+            <strong>{displayName(world, visitor)} · {entityLabel(visitor)}</strong>
           </span>
           <ArrowDownRight size={17} />
         </button>
@@ -123,6 +133,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
 function organismRole(entity: Entity) {
   const environment = species[entity.species].habitat
   if (entity.kind === 'flora') return environment === 'sea' ? 'Flora marina' : 'Flora terrestre'
+  if (isBasal(entity.species)) return environment === 'sea' ? 'Fauna marina' : 'Fauna terrestre'
   const diet = species[entity.species].diet
   if (diet.mode === 'herbivore') return environment === 'sea' ? 'Herbívoro marino' : 'Herbívoro terrestre'
   return isApex(entity.species) ? 'Depredador ápice' : 'Carnívoro'
@@ -154,6 +165,49 @@ function AlleleEditor({ entity, locus, save }: { entity: Entity; locus: number; 
   )
 }
 
+function GeneticComparison({ world, animal }: { world: World; animal: Animal }) {
+  const [otherId, setOtherId] = useState('')
+  const candidates = useMemo(() => {
+    const ids = new Set([...world.active, ...(animal.parents ?? [])])
+    for (const group of Object.values(world.lineages)) {
+      if (group.specimen !== null) ids.add(group.specimen)
+    }
+    return Array.from(ids, (id) => world.entities[id]).filter((entry): entry is Animal =>
+      entry.id !== animal.id && entry.kind === 'fauna' && isBasal(entry.species))
+  }, [world.active, world.entities, world.lineages, animal.id, animal.parents])
+  const other = otherId ? world.entities[Number(otherId)] : undefined
+  const distance = other?.kind === 'fauna' ? geneticDistance(animal, other) : null
+  return (
+    <section className="genetic-comparison" aria-label="Comparación genética">
+      <label className="field"><span>Comparar genoma con</span>
+        <select value={otherId} onChange={(event) => setOtherId(event.target.value)}>
+          <option value="">Elige un organismo</option>
+          {other?.kind === 'fauna' && !candidates.some((entry) => entry.id === other.id) && (
+            <option value={other.id}>{entityLabel(other)} · {displayName(world, other)}</option>
+          )}
+          {candidates.map((entry) => <option value={entry.id} key={entry.id}>
+            {entityLabel(entry)} · {displayName(world, entry)} · {sexLabels[entry.sex]}{entry.died !== null ? ' · Sin vida' : ''}
+          </option>)}
+        </select>
+      </label>
+      {other?.kind === 'fauna' && (
+        <>
+          <Portrait entity={other} />
+          {distance === null ? <p className="field-hint">Estos organismos pertenecen a modelos ancestrales distintos.</p> : (
+            <>
+              <dl className="quick-facts">
+                <div><dt>Distancia genética</dt><dd>{(distance * 100).toFixed(1)} %</dd></div>
+                <div><dt>Compatibilidad genética</dt><dd>{percent(compatibilityAt(distance))}</dd></div>
+              </dl>
+              <p className="field-hint">{distance >= isolationDistance ? 'Aislamiento reproductivo.' : 'El cruce también requiere sexos opuestos, madurez, energía y proximidad.'} Umbral genético {percent(isolationDistance)}.</p>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 function Genotype({ world, entity, onSelect, onEdit }: {
   world: World; entity: Entity; onSelect: Props['onSelect']; onEdit: Props['onEdit']
 }) {
@@ -161,6 +215,7 @@ function Genotype({ world, entity, onSelect, onEdit }: {
   const [editing, setEditing] = useState<number | null>(null)
   return (
     <div className="genotype">
+      {entity.kind === 'fauna' && isBasal(entity.species) && <GeneticComparison world={world} animal={entity} />}
       <div className="chromosome-key">
         <span><i /> Cromosoma A</span><span><i /> Cromosoma B</span>
       </div>
@@ -259,7 +314,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
           </div>
           <div className="specimen-title">
             <div>
-              <h3>{species[entity.species].name}</h3>
+              <h3>{displayName(world, entity)}</h3>
               <p>{organismRole(entity)} <span>·</span> {entity.kind === 'fauna' && <>{sexLabels[entity.sex]} <span>·</span> </>}{zones[entity.zone].name}</p>
             </div>
             <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
@@ -282,7 +337,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
             }}>
               {(['land', 'sea'] as const).map((habitat) => (
                 <optgroup key={habitat} label={habitatLabels[habitat]}>
-                  {speciesIds.filter((id) => species[id].habitat === habitat).map((id) => (
+                  {scenarioSpecies[world.scenario].filter((id) => species[id].habitat === habitat).map((id) => (
                     <option key={id} value={id} disabled={id !== entity.species && !world.active.some((organism) => world.entities[organism].species === id)}>{species[id].name}</option>
                   ))}
                 </optgroup>

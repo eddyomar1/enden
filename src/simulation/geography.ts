@@ -5,6 +5,10 @@ const turn = 2 * Math.PI
 const latitudeAt = (y: number) => Math.asin(clamp(1 - 2 * y / WORLD_HEIGHT, -1, 1))
 const longitudeAt = (x: number) => x / WORLD_WIDTH * turn
 
+export function latitudeSeparationKm(a: Point, b: Point) {
+  return Math.abs(a.y - b.y) * 2 * PLANET_RADIUS_KM / WORLD_HEIGHT
+}
+
 export function distanceKm(a: Point, b: Point) {
   const sinA = 1 - 2 * a.y / WORLD_HEIGHT
   const sinB = 1 - 2 * b.y / WORLD_HEIGHT

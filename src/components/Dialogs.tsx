@@ -3,7 +3,8 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { species, speciesIds } from '../simulation/species.ts'
+import { scenarioSpecies, species } from '../simulation/species.ts'
+import type { Scenario } from '../simulation/species.ts'
 import { moistureAt } from '../simulation/world.ts'
 import type { Climate, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
@@ -139,10 +140,12 @@ export function Experiment({ world, reference, forkDay, onFork, onDiscard, onAdv
         <caption className="sr-only">Abundancia y rasgos en la referencia y el experimento</caption>
         <thead><tr><th scope="col">Especie</th><th scope="col">Referencia</th><th scope="col">Experimento</th></tr></thead>
         <tbody>
-          {speciesIds.map((id) => (
+          {scenarioSpecies[world.scenario].map((id) => (
             <tr key={id}><th scope="row"><i className={'legend-dot ' + species[id].kind} style={{ background: species[id].color }} />{species[id].name}</th><td>{baseline[id].count}</td><td>{current[id].count}</td></tr>
           ))}
-          <tr><th scope="row">Tolerancia media del ciervo</th><td>{traitLabel(baseline.deer.trait, baseline.deer.count)}</td><td>{traitLabel(current.deer.trait, current.deer.count)}</td></tr>
+          {world.scenario === 'evolution' ? (
+            <tr><th scope="row">Grupos reproductivos registrados con población viva</th><td>{Object.keys(reference.history.at(-1)!.lineages).length}</td><td>{Object.keys(world.history.at(-1)!.lineages).length}</td></tr>
+          ) : <tr><th scope="row">Tolerancia media del ciervo</th><td>{traitLabel(baseline.deer.trait, baseline.deer.count)}</td><td>{traitLabel(current.deer.trait, current.deer.count)}</td></tr>}
           <tr><th scope="row">Compuesto medio del brezo</th><td>{traitLabel(baseline.heather.compound, baseline.heather.count)}</td><td>{traitLabel(current.heather.compound, current.heather.count)}</td></tr>
         </tbody>
       </table>
@@ -159,7 +162,7 @@ export function Guide({ reset }: { reset: () => void }) {
   return (
     <>
       <ol className="guide-steps">
-        <li><Sprout size={22} /><div><strong>Inspecciona un organismo</strong><p>Selecciona una planta o un animal. En Rasgos puedes abrir su última interacción. En Genoma y Linaje puedes consultar las variantes y seguir a sus progenitores.</p></div></li>
+        <li><Sprout size={22} /><div><strong>Sigue un linaje</strong><p>En Genoma puedes comparar dos criaturas ancestrales o sus descendientes. En Poblaciones aparecen las especies separadas por incompatibilidad reproductiva.</p></div></li>
         <li><SlidersHorizontal size={22} /><div><strong>Cambia una condición</strong><p>En Entorno puedes ajustar la lluvia de una zona o abrir el paso entre islas. Usa la capa Química para ver dónde se concentra el compuesto del brezo.</p></div></li>
         <li><GitFork size={22} /><div><strong>Compara dos futuros</strong><p>Crea una rama antes de intervenir. Acelera el tiempo y compara el experimento con la referencia en el mismo día.</p></div></li>
       </ol>
@@ -171,8 +174,9 @@ export function Guide({ reset }: { reset: () => void }) {
   )
 }
 
-export function Restart({ seed, onReset }: { seed: number; onReset: (seed: number) => void }) {
+export function Restart({ seed, scenario, onReset }: { seed: number; scenario: Scenario; onReset: (seed: number, scenario: Scenario) => void }) {
   const [input, setInput] = useState(String(seed))
+  const [mode, setMode] = useState<Scenario>(scenario)
   const [error, setError] = useState('')
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -181,12 +185,18 @@ export function Restart({ seed, onReset }: { seed: number; onReset: (seed: numbe
       setError('Escribe un entero entre 0 y 4294967295.')
       return
     }
-    onReset(value)
+    onReset(value, mode)
   }
 
   return (
     <form className="reset-form" onSubmit={submit}>
       <p className="dialog-intro">Un mundo nuevo sustituye la partida y la referencia actuales. La misma semilla reproduce las condiciones iniciales.</p>
+      <label className="field"><span>Escenario</span>
+        <select value={mode} onChange={(event) => setMode(event.target.value === 'classic' ? 'classic' : 'evolution')}>
+          <option value="evolution">Orígenes · evolución desde criaturas simples</option>
+          <option value="classic">Archipiélago clásico</option>
+        </select>
+      </label>
       <label className="field"><span>Semilla</span><input inputMode="numeric" value={input} onChange={(event) => { setInput(event.target.value); setError('') }} /></label>
       {error && <p className="field-hint error" role="alert">{error}</p>}
       <div className="form-actions">

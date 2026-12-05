@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  advanceWorld, compoundOf, createWorld, introduce, mobility, offspringDispersalKm, plantReproductionBoost,
+  advanceWorld, compoundOf, createWorld as createScenario, introduce, mobility, offspringDispersalKm, plantReproductionBoost,
   setAllele, setClimate, setCrossing,
 } from '../.test-build/world.js'
-import { species, speciesIds } from '../.test-build/species.js'
+import { classicSpecies, species, speciesIds } from '../.test-build/species.js'
+import { compatibilityAt, geneticDistance, isolationDistance, phenotype, reproductiveGroups } from '../.test-build/evolution.js'
 import { adultSize, individualSize, PLANET_RADIUS_KM } from '../.test-build/scale.js'
 import { applyUpdate, reduce, updateFrom } from '../.test-build/lab.js'
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
-import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH } from '../.test-build/terrain.js'
+import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, zones } from '../.test-build/terrain.js'
+
+const createWorld = (seed) => createScenario(seed, 'classic')
 
 test('la semilla y las intervenciones determinan la partida, sin depender del tamaño de cada avance', () => {
   const world = createWorld()
@@ -180,8 +183,8 @@ test('el planeta tiene 500 000 km² y tres masas de tierra separadas', () => {
 test('las trece especies comienzan en su hábitat y la introducción respeta tierra y mar', () => {
   const world = createWorld()
   const sample = world.history.at(-1)
-  assert.equal(speciesIds.length, 13)
-  assert(speciesIds.every((id) => sample.all[id].count > 0))
+  assert.equal(classicSpecies.length, 13)
+  assert(classicSpecies.every((id) => sample.all[id].count > 0))
   for (const id of world.active) {
     const entity = world.entities[id]
     assert(withinWorld(entity.x, entity.y))
@@ -267,4 +270,68 @@ test('las rutas esféricas cruzan el meridiano y mantienen la distancia solicita
   assert(destination.x < 20)
   assert(Math.abs(distanceKm(start, destination) - 12) < 1e-7)
   assert(Math.abs(bearingTo(start, destination) - Math.PI / 2) < 1e-7)
+})
+
+test('Orígenes parte de dos tipos simples y la herencia modifica la forma y la conducta', () => {
+  const start = createScenario()
+  const animals = start.active.map((id) => start.entities[id]).filter((entity) => entity.kind === 'fauna')
+  assert.deepEqual([...new Set(animals.map((animal) => animal.species))], ['crawler', 'swimmer'])
+  assert(animals.some((animal) => animal.species === 'crawler' && animal.zone === 'island'))
+  assert(animals.some((animal) => animal.species === 'crawler' && animal.zone === 'valley'))
+  assert.deepEqual(Object.keys(start.lineages), ['crawler', 'swimmer'])
+  assert.equal(animals[0].genome[0].length, 10)
+  assert.notEqual(animals[0].genome[0][9], setAllele(start, animals[0].id, 0, 9, 1).entities[animals[0].id].genome[0][9])
+
+  const next = advanceWorld(start, 24)
+  const children = Object.values(next.entities).filter((entity) => entity.kind === 'fauna' && entity.parents)
+  assert(children.length > 0)
+  assert(children.some((child) => child.mutations.some((loci) => loci.length)))
+  for (const child of children) {
+    const [mother, father] = child.parents.map((id) => next.entities[id])
+    assert(geneticDistance(mother, father) < isolationDistance)
+    assert.equal(child.genome[0].length, 10)
+  }
+  const [sample] = animals
+  const alternate = { ...sample, genome: [Array(10).fill(0.9), Array(10).fill(0.9)] }
+  assert.notEqual(phenotype(sample).appendages, phenotype(alternate).appendages)
+  assert.notEqual(phenotype(sample).color, phenotype(alternate).color)
+  assert.notEqual(phenotype(sample).diet, phenotype(alternate).diet)
+})
+
+test('la distancia genética impide cruces y una separación sostenida se registra como especie', () => {
+  const start = createScenario()
+  const founders = start.active.map((id) => start.entities[id]).filter((entity) => entity.species === 'crawler').slice(0, 12)
+  const isolated = founders.map((founder, index) => {
+    const signal = index < 6 ? 0.13 : 0.88
+    const chromosome = [...founder.genome[0].slice(0, 8), signal, 1 - signal]
+    return { ...founder, x: zones.valley.x, y: zones.valley.y, zone: 'valley', born: -21, energy: 100,
+      sex: index % 2 ? 'female' : 'male', generation: 3, genome: [chromosome, [...chromosome]] }
+  })
+  const distant = geneticDistance(isolated[1], isolated[6])
+  assert(distant >= isolationDistance)
+  assert.equal(compatibilityAt(distant), 0)
+  const close = geneticDistance(isolated[1], isolated[0])
+  assert(compatibilityAt(close) > 0.8)
+  assert.deepEqual(reproductiveGroups(isolated).map((group) => group.length), [6, 6])
+  const midpoint = isolated[0].genome[0].map((value, index) => (value + isolated[6].genome[0][index]) / 2)
+  const bridge = [...isolated.slice(0, 2), ...isolated.slice(6, 8), ...[0.30, 0.50, 0.70].map((signal, index) => {
+    const genome = midpoint.map((value, locus) => locus === 8 ? signal : locus === 9 ? 1 - signal : value)
+    return { ...isolated[0], id: 10001 + index, sex: index === 1 ? 'male' : 'female', genome: [genome, genome] }
+  })]
+  assert.equal(reproductiveGroups(bridge).length, 1)
+
+  const pair = [isolated[1], isolated[6]]
+  const build = (animals) => ({ ...start, mutationRate: 0, active: animals.map((animal) => animal.id),
+    entities: Object.fromEntries(animals.map((animal) => [animal.id, animal])) })
+  assert.equal(advanceWorld(build(pair), 36).nextId, start.nextId)
+
+  const pending = advanceWorld(build(isolated), 24)
+  assert.equal(Object.keys(pending.lineages).length, 2)
+  assert(pending.pendingSplits.length > 0)
+  const settled = advanceWorld(pending, 12)
+  const split = settled.lineages['E-01']
+  assert.equal(split.parent, 'crawler')
+  assert.equal(split.day, 36)
+  assert(settled.history.at(-1).lineages[split.id] >= 5)
+  assert(settled.interventions.some((event) => event.kind === 'especiación'))
 })
