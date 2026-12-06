@@ -4,6 +4,8 @@ Enden es un simulador de evolución que se ejecuta en el navegador. En **Enden 1
 
 ## La Sopa
 
+El globo gira automáticamente. El botón **Rotación automática** pausa o retoma el giro desde la vista actual, y mover la cámara manualmente lo pausa. Activa **Seguir descendencia** en el inspector para saltar al descendiente vivo más cercano en generaciones cuando muera el seleccionado. Si esa rama termina, el inspector busca otra rama del linaje original.
+
 La simulación comienza con 45 Blobs repartidos entre la Sopa y los siete bancos de biofilm: 15 hembras, 15 machos y 15 asexuales. Cada zona comienza con una mezcla de los tres grupos. El Blob usa dos huesos, una articulación y un ligamento para agitar la cola. En **Explorar anatomía** puedes girar el modelo, flexionar la cola y comparar un ejemplar con sus familiares. El genoma modifica las proporciones del cuerpo y la flexión que influye en su desplazamiento.
 
 La reserva inicial disminuye y llega a cero al comenzar el día 100. Los bancos de biofilm más lejanos se agotan primero. Cada banco empieza a contraerse cien días antes de desaparecer. Los siete bancos iniciales se agotan entre los días 200 y 800. Los dos refugios temporales se agotan en los días 1000 y 1150. La capa **Elementos** muestra los bancos activos, las llanuras salinas y las surgencias. Al iniciar la gestación o completar una división asexual, se descuenta energía a los progenitores como porcentaje de la capacidad máxima: 10 % a la hembra, 40 % al macho o 60 % al progenitor asexual.

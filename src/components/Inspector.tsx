@@ -1,4 +1,4 @@
-import { ArrowDownRight, Bone, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
+import { ArrowDownRight, Bone, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, GitFork, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
@@ -24,6 +24,8 @@ type Props = {
   onClose: () => void
   onAnatomy: () => void
   following: boolean
+  followingLineage: boolean
+  onFollowLineage: (entity: Entity) => void
   onEdit: (id: number, strand: 0 | 1, locus: number, value: number) => void
 }
 
@@ -387,7 +389,7 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
   )
 }
 
-export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClose, onAnatomy, following, onEdit }: Props) {
+export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClose, onAnatomy, following, followingLineage, onFollowLineage, onEdit }: Props) {
   const [tab, setTab] = useState<'Rasgos' | 'Genoma' | 'Linaje' | 'Tolerancias'>('Rasgos')
   const entity = selected === null ? undefined : world.entities[selected]
   const corpse = entity && world.corpses[entity.id]
@@ -426,6 +428,10 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
             </div>
             <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null && !corpse} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
           </div>
+          <button type="button" className="quiet-button lineage-follow" aria-pressed={followingLineage} onClick={() => onFollowLineage(entity)}>
+            <GitFork size={15} /> Seguir descendencia
+          </button>
+          {followingLineage && entity.died !== null && <p className="field-hint lineage-follow" role="status">No hay descendientes vivos por ahora.</p>}
           {hasAnatomy(entity) && <button className="button secondary anatomy-open" onClick={onAnatomy}><Bone size={16} /> Explorar anatomía</button>}
           <div className="inspector-tabs" aria-label="Detalles del organismo">
             {tabs.map((title) => (

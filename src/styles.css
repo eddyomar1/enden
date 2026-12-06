@@ -646,6 +646,8 @@ svg { flex-shrink: 0; }
 .genetic-comparison select { min-width: 0; width: 100%; }
 .genetic-comparison .specimen-portrait { position: static; display: block; margin-top: 5px; height: 96px; pointer-events: none; }
 .anatomy-open { margin: 0 14px 10px; align-self: flex-start; }
+.lineage-follow { margin: 0 14px 10px; align-self: flex-start; }
+.lineage-follow[aria-pressed="true"], .planet-navigation .icon-button[aria-pressed="true"] { color: var(--green); border-color: #7c9264; }
 .anatomy-viewer { display: grid; gap: 12px; }
 .anatomy-controls, .anatomy-perspectives { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .anatomy-controls { justify-content: space-between; }

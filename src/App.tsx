@@ -16,6 +16,7 @@ import type { Scenario, SpeciesId } from './simulation/species.ts'
 import { applyUpdate } from './simulation/lab.ts'
 import type { Action, LabUpdate } from './simulation/lab.ts'
 import { hasAnatomy } from './simulation/anatomy.ts'
+import { nextLivingDescendant } from './simulation/lineage.ts'
 
 type Dialog = 'populations' | 'journal' | 'environment' | 'experiment' | 'guide' | 'reset' | 'anatomy'
 const dialogTitles: Record<Dialog, string> = {
@@ -69,6 +70,8 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [following, setFollowing] = useState(false)
+  const [autoRotate, setAutoRotate] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [lineageRoot, setLineageRoot] = useState<number | null>(null)
   const [camera, setCamera] = useState(primordialCamera)
   const [selectedSpecies, setSelectedSpecies] = useState<SpeciesId>('blob')
 
@@ -114,6 +117,12 @@ export default function App() {
     setCamera((previous) => ({ ...previous, center: { x: target.x, y: target.y } }))
   }, [following, target])
 
+  useEffect(() => {
+    if (!lab || !inspectorOpen || lineageRoot === null || !target || target.died === null) return
+    const descendant = nextLivingDescendant(lab.world.entities, target.id, lineageRoot)
+    if (descendant) setSelected(descendant.id)
+  }, [lab, inspectorOpen, lineageRoot, target])
+
   if (!lab) return <main className="planet-loading" role="status">{loadError ? 'No se pudo iniciar la simulación.' : 'Preparando el planeta…'}</main>
   const { world, reference, forkDay, release } = lab
   const initialView = world.scenario === 'primordial' ? primordialCamera : fitCamera
@@ -127,22 +136,30 @@ export default function App() {
   }
 
   function focus(entity: Entity) {
+    setAutoRotate(false)
     setCamera({ center: { x: entity.x, y: entity.y }, scale: Math.max(12, camera.scale) })
   }
 
   function inspect(id: number, center = false) {
     setSelected(id)
     setFollowing(false)
+    setAutoRotate(false)
+    setLineageRoot(null)
     setInspectorOpen(true)
     setDialog(null)
     const entity = world.entities[id]
     if (center && entity && (entity.died === null || world.corpses[id])) focus(entity)
   }
 
+  function closeInspector() {
+    setInspectorOpen(false)
+    setFollowing(false)
+    setLineageRoot(null)
+  }
+
   function openInspector() {
     if (inspectorOpen) {
-      setInspectorOpen(false)
-      setFollowing(false)
+      closeInspector()
       return
     }
     const id = selected ?? initialSelection(world)
@@ -153,9 +170,11 @@ export default function App() {
     dispatch({ type: 'reset', seed, scenario })
     setRunning(false)
     setSpeed(1)
-    setCamera(scenario === 'primordial' ? primordialCamera : fitCamera)
+    setCamera({ ...(scenario === 'primordial' ? primordialCamera : fitCamera) })
     setSelected(null)
     setFollowing(false)
+    setLineageRoot(null)
+    setAutoRotate(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
     setSelectedSpecies(scenario === 'primordial' ? 'blob' : scenario === 'evolution' ? 'crawler' : 'deer')
     setInspectorOpen(false)
     setDialog(null)
@@ -165,7 +184,7 @@ export default function App() {
     <div className="app-shell globe-shell">
       <header className="site-header">
         <div className="header-wrap">
-          <button className="brand" onClick={() => { setFollowing(false); setCamera(initialView) }} aria-label="Enden, volver a la órbita">
+          <button className="brand" onClick={() => { setFollowing(false); setAutoRotate(false); setCamera(initialView) }} aria-label="Enden, volver a la órbita">
             <span className="brand-icon"><Sprout size={23} strokeWidth={1.75} /></span>
             <span>enden<span className="brand-period">.</span></span>
           </button>
@@ -183,13 +202,15 @@ export default function App() {
       </header>
 
       <main className="globe-workspace">
-        <EcosystemMap key={world.scenario} world={world} selected={selected} onSelect={(id) => inspect(id)} camera={camera}
-          onCamera={(next) => { setFollowing(false); setCamera(next) }} />
+        <EcosystemMap key={world.scenario + String(world.seed)} world={world} selected={selected} onSelect={(id) => inspect(id)} camera={camera}
+          autoRotate={autoRotate} onAutoRotate={() => { setFollowing(false); setAutoRotate((value) => !value) }}
+          onCamera={(next) => { setFollowing(false); setAutoRotate(false); setCamera(next) }} />
         {loadError && <div className="planet-error" role="alert">La simulación se detuvo. Recarga la pestaña para reiniciarla.</div>}
         {inspectorOpen && (
           <div className="floating-inspector">
             <Inspector world={world} selected={selected} onSelect={(id) => inspect(id)} onFocus={focus}
-              onClose={() => { setInspectorOpen(false); setFollowing(false) }} following={following}
+              onClose={closeInspector} following={following} followingLineage={lineageRoot !== null}
+              onFollowLineage={(entity) => setLineageRoot((root) => root === null ? entity.id : null)}
               onAnatomy={() => { setRunning(false); setDialog('anatomy') }}
               onFollow={(entity) => { focus(entity); setFollowing((value) => !value) }}
               onEdit={(id, strand, locus, value) => dispatch({ type: 'allele', id, strand, locus, value })} />

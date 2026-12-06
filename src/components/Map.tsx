@@ -1,4 +1,4 @@
-import { FlaskConical, Layers, Minus, Plus, Ruler, Scan, Waves } from 'lucide-react'
+import { FlaskConical, Layers, Minus, Plus, RotateCw, Ruler, Scan, Waves } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, KeyboardEvent } from 'react'
 import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
@@ -40,13 +40,15 @@ type Props = {
   selected: number | null
   onSelect: (id: number) => void
   camera: Camera
+  autoRotate: boolean
+  onAutoRotate: () => void
   onCamera: (camera: Camera) => void
 }
 
 type Marker = Point & { id?: number; position: Point; radius: number }
 type Motion = { from: Point; to: Point; length: number; heading: number; kilometers: number }
 
-export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Props) {
+export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, onAutoRotate, onCamera }: Props) {
   const primordial = world.scenario === 'primordial'
   const radius = primordial ? PRIMORDIAL_RADIUS_KM : PLANET_RADIUS_KM
   const area = (primordial ? PRIMORDIAL_AREA_KM2 : WORLD_AREA_KM2).toLocaleString('es-ES')
@@ -64,14 +66,15 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
   const positions = useRef(new Map<number, Point>())
   const time = useRef(0)
   const currentCamera = useRef(camera)
-  const state = useRef({ world, selected, camera, layer, habitat, actualSize })
+  const navigationCamera = useRef(camera)
+  const state = useRef({ world, selected, camera, layer, habitat, actualSize, autoRotate })
   const pointers = useRef(new Map<number, Point>())
   const dragged = useRef(false)
 
   useEffect(() => {
-    state.current = { world, selected, camera, layer, habitat, actualSize }
+    state.current = { world, selected, camera, layer, habitat, actualSize, autoRotate }
     render.current()
-  }, [world, selected, camera, layer, habitat, actualSize])
+  }, [world, selected, camera, layer, habitat, actualSize, autoRotate])
 
   useEffect(() => {
     const scene = surface.current
@@ -103,6 +106,9 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
     let previousWorld: World | undefined
     let previousLayer: Layer | undefined
     let previousCrossing: boolean | undefined
+    let previousGoal: Camera | undefined
+    let orbitStop: Camera | undefined
+    let previousOrbitFrame: number | undefined
 
     function draw(now: number) {
       frame = 0
@@ -134,12 +140,28 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         time.current = now
         previousWorld = data.world
       }
+      if (data.camera !== previousGoal) {
+        previousGoal = data.camera
+        orbitStop = undefined
+        previousOrbitFrame = undefined
+        if (data.autoRotate) currentCamera.current = data.camera
+      }
       const previous = currentCamera.current
-      const goal = data.camera
+      const rotating = data.autoRotate && pointers.current.size === 0
+      if (rotating) {
+        const seconds = Math.min(0.05, (now - (previousOrbitFrame ?? now)) / 1000)
+        previousOrbitFrame = now
+        orbitStop = { ...previous, center: { ...previous.center,
+          x: wrapLongitude(previous.center.x + seconds * WORLD_WIDTH / 75 / previous.scale) } }
+      } else {
+        previousOrbitFrame = undefined
+      }
+      const goal = orbitStop ?? data.camera
+      navigationCamera.current = goal
       const dx = longitudeDelta(previous.center.x, goal.center.x)
       const dy = goal.center.y - previous.center.y
       const dz = Math.log(goal.scale / previous.scale)
-      const moving = !reducedMotion && (Math.abs(dx) + Math.abs(dy) > 0.002 || Math.abs(dz) > 0.001)
+      const moving = !rotating && !reducedMotion && (Math.abs(dx) + Math.abs(dy) > 0.002 || Math.abs(dz) > 0.001)
       currentCamera.current = moving ? {
         center: { x: wrapLongitude(previous.center.x + dx * 0.26), y: previous.center.y + dy * 0.26 },
         scale: previous.scale * Math.exp(dz * 0.26),
@@ -277,7 +299,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         }
       }
       markers.current = nextMarkers
-      if (moving || progress < 1) schedule()
+      if (rotating || moving || progress < 1) schedule()
     }
     function schedule() {
       if (!frame) frame = requestAnimationFrame(draw)
@@ -307,7 +329,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
     if (!element) return
     function wheel(event: WheelEvent) {
       event.preventDefault()
-      const old = state.current.camera
+      const old = navigationCamera.current
       const factor = Math.exp(clamp(-event.deltaY * (event.deltaMode === 1 ? 0.045 : 0.002), -0.45, 0.45))
       const rect = element!.getBoundingClientRect()
       const point = factor > 1 ? pickSurface(
@@ -324,25 +346,30 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
   }, [onCamera])
 
   function zoom(factor: number) {
-    onCamera({ ...camera, scale: clamp(camera.scale * factor, 1, maxZoom) })
+    const view = navigationCamera.current
+    onCamera({ ...view, scale: clamp(view.scale * factor, 1, maxZoom) })
   }
 
   function drag(dx: number, dy: number) {
-    const latitude = 1 - 2 * camera.center.y / WORLD_HEIGHT
+    const view = navigationCamera.current
+    const latitude = 1 - 2 * view.center.y / WORLD_HEIGHT
     const horizontal = Math.max(0.15, Math.sqrt(1 - latitude * latitude))
-    const speed = 0.9 / camera.scale
+    const speed = 0.9 / view.scale
     onCamera({
-      ...camera,
+      ...view,
       center: {
-        x: wrapLongitude(camera.center.x - dx * speed / horizontal),
-        y: clamp(camera.center.y - dy * speed * horizontal, 0.15, WORLD_HEIGHT - 0.15),
+        x: wrapLongitude(view.center.x - dx * speed / horizontal),
+        y: clamp(view.center.y - dy * speed * horizontal, 0.15, WORLD_HEIGHT - 0.15),
       },
     })
   }
 
   function start(event: PointerEvent<HTMLCanvasElement>) {
     if (event.button !== 0) return
-    if (!pointers.current.size) dragged.current = false
+    if (!pointers.current.size) {
+      dragged.current = false
+      if (autoRotate) onCamera(currentCamera.current)
+    }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (pointers.current.size > 1) dragged.current = true
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -446,6 +473,8 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         </select>
       </label>
       <div className="planet-navigation" aria-label="Controles de navegación">
+        <button className="icon-button" type="button" aria-label="Rotación automática" aria-pressed={autoRotate}
+          title={autoRotate ? 'Pausar rotación automática' : 'Activar rotación automática'} onClick={onAutoRotate}><RotateCw size={17} /></button>
         <button className="icon-button" aria-label="Acercar globo" title="Acercar globo" onClick={() => zoom(1.7)} disabled={camera.scale >= maxZoom}><Plus size={18} /></button>
         <button className="icon-button" aria-label="Alejar globo" title="Alejar globo" onClick={() => zoom(1 / 1.7)} disabled={camera.scale <= 1}><Minus size={18} /></button>
         <button className="icon-button" aria-label="Volver a la órbita inicial" title="Volver a la órbita inicial" onClick={() => onCamera(initialView)}><Scan size={18} /></button>
