@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
 import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, isBlob, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
 import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
+import { isGuardingGestation } from '../simulation/world.ts'
 import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
 import { attachmentDays, biteTraits, feedingDays, isBite } from '../simulation/bite.ts'
@@ -101,6 +102,8 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
           </>}
         </>}
         {blob && <div><dt>Coste reproductivo</dt><dd>{breedingCosts[entity.sex]} % de la energía máxima</dd></div>}
+        {blob && entity.died === null && entity.gestation && <div><dt>Gestación</dt><dd>{entity.gestation.due - world.day} días hasta el parto · traslado al 50 %</dd></div>}
+        {blob && entity.died === null && isGuardingGestation(world, entity) && <div><dt>Defensa durante la gestación</dt><dd>50 % de probabilidad de matar a un Bite al contacto</dd></div>}
         {blob && traits && <>
           <div><dt>Reserva de energía</dt><dd>{distance.format(Math.max(0, entity.energy))} / {distance.format(traits.capacity)} puntos</dd></div>
           <div><dt>Coste de traslado</dt><dd>{distance.format(traits.energyPerKm)} puntos/km</dd></div>

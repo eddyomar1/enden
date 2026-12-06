@@ -417,7 +417,7 @@ test('la tolerancia es individual, sube una vez por día de contacto y reduce el
   assert.equal(child.tolerances.vent, undefined)
 })
 
-test('cada nacimiento descuenta el coste correcto de ambos sexos o del progenitor asexual', () => {
+test('la gestación dura diez días y los progenitores pagan su coste al reproducirse', () => {
   const { world } = createLab()
   const adults = ['female', 'male', 'asexual'].map((sex, index) => {
     const adult = Object.values(world.entities).find((entry) => entry.sex === sex)
@@ -430,17 +430,31 @@ test('cada nacimiento descuenta el coste correcto de ambos sexos o del progenito
   let checked = false
   for (let rng = 1; rng < 120; rng++) {
     const experiment = advanceWorld({ ...world, active, entities: entities(-19), rng }, 1)
-    if (experiment.nextId !== world.nextId + 2) continue
+    const pregnancy = experiment.entities[active[0]].gestation
+    if (!pregnancy || experiment.nextId !== world.nextId + 1) continue
+    assert.equal(pregnancy.due, 11)
+    assert(pregnancy.offspring.length >= 2 && pregnancy.offspring.length <= 8)
+    assert.equal(experiment.entities[active[1]].guardingMother, active[0])
+    const mother = experiment.entities[active[0]]
+    assert.equal(mobility(experiment, mother).kmPerDay, mobility(experiment, { ...mother, gestation: undefined }).kmPerDay / 2)
     const control = advanceWorld({ ...world, active, entities: entities(0), rng }, 1)
     for (const adult of adults) {
       const cost = blobTraits(adult).capacity * breedingCosts[adult.sex] / 100
       assert(Math.abs(control.entities[adult.id].energy - experiment.entities[adult.id].energy - cost) < 1e-9)
     }
     const children = experiment.active.map((id) => experiment.entities[id]).filter((entry) => entry.parents)
-    const sexual = children.find((entry) => entry.parents.length === 2)
+    assert(children.every((entry) => entry.parents.length === 1))
+    const beforeBirth = advanceWorld(experiment, 9)
+    assert(beforeBirth.entities[active[0]].gestation)
+    const afterBirth = advanceWorld(beforeBirth, 1)
+    const litter = Object.values(afterBirth.entities).filter((entry) => entry.parents?.[0] === active[0])
+    assert.equal(litter.length, pregnancy.offspring.length)
+    assert(litter.every((entry) => entry.born === 11))
+    const sexual = litter[0]
     const clonal = children.find((entry) => entry.parents.length === 1)
     assert.deepEqual(sexual.parents, active.slice(0, 2))
-    assert.equal(sexual.physiology.tolerances.salt.value, 0.375)
+    const inheritedSalt = active.slice(0, 2).reduce((sum, id) => sum + afterBirth.entities[id].physiology.tolerances.salt.value, 0) / 2
+    assert.equal(sexual.physiology.tolerances.salt.value, inheritedSalt)
     assert.equal(clonal.sex, 'asexual')
     assert.equal(clonal.physiology.tolerances.salt.value, 0.75)
     checked = true

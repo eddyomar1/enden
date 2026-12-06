@@ -6,7 +6,7 @@ Enden es un simulador de evolución que se ejecuta en el navegador. En **Enden 1
 
 La simulación comienza con 20 Blobs en la Sopa: 5 hembras, 5 machos y 10 asexuales. El Blob usa dos huesos, una articulación y un ligamento para agitar la cola. En **Explorar anatomía** puedes girar el modelo, flexionar la cola y comparar un ejemplar con sus familiares. El genoma modifica las proporciones del cuerpo y la flexión que influye en su desplazamiento.
 
-La reserva inicial disminuye y llega a cero al comenzar el día 100. Los bancos de biofilm más lejanos se agotan primero. Desaparece un banco cada 100 días entre los días 200 y 800. La capa **Elementos** muestra los bancos activos, las llanuras salinas y las surgencias. Cada nacimiento descuenta energía a sus progenitores como porcentaje de la capacidad máxima: 10 % a la hembra, 40 % al macho o 60 % al progenitor asexual.
+La reserva inicial disminuye y llega a cero al comenzar el día 100. Los bancos de biofilm más lejanos se agotan primero. Desaparece un banco cada 100 días entre los días 200 y 800. La capa **Elementos** muestra los bancos activos, las llanuras salinas y las surgencias. Al iniciar la gestación o completar una división asexual, se descuenta energía a los progenitores como porcentaje de la capacidad máxima: 10 % a la hembra, 40 % al macho o 60 % al progenitor asexual.
 
 Cada Blob gasta **2 puntos de energía por kilómetro** como coste base de traslado. Los genes del torso y la cola determinan juntos las proporciones del cuerpo. Una cola más larga deja menos espacio para almacenar energía, reduce hasta un 30 % el coste por kilómetro y aumenta la velocidad. Un torso más ancho acorta la cola, aumenta el mantenimiento y permite almacenar más energía dentro del rango de **80 a 120 puntos**. La fuerza muscular también aumenta el mantenimiento, reduce hasta un 20 % el daño que queda después de aplicar la tolerancia al elemento y aumenta hasta un 0,25 % el tamaño lineal. Estos rasgos se heredan por recombinación o copia asexual y pueden mutar.
 
@@ -19,6 +19,8 @@ Un Blob sexual puede atacar a otro de su mismo sexo o a uno asexual. Un Blob ase
 El territorio empieza en el lugar de la última reproducción, incluida la división asexual. Un Blob con la musculatura máxima se queda a unos **30 km** de ese punto. Los menos musculosos buscan alimento a mayor distancia y pueden alejarse hasta **153 km** de su centro, la distancia máxima entre dos puntos del planeta primordial. Un Blob que intenta salir del territorio nada de vuelta hacia su centro.
 
 Un Blob muerto deja un cadáver que permanece durante 100 días o hasta que lo coman cinco Blobs distintos. Cada comida aporta hasta 20 puntos de energía, dentro de la capacidad del comensal, y provoca 12 puntos de daño base antes de aplicar su tolerancia y resistencia muscular. Los cadáveres disponibles aparecen como cruces en el globo al acercarte y se pueden abrir desde **Poblaciones → Cadáveres**.
+
+Las hembras de Blob tienen camadas de dos a ocho crías tras diez días de gestación. Durante ese periodo se mueven a la mitad de su velocidad y el padre tiene un 50 % de probabilidad de matar a un Bite adulto al entrar en contacto.
 
 Las crías sexuales de Blob tienen el doble de probabilidad de mutación por alelo que las asexuales. Con la tasa base del 10 %, tienen un 20 %. La llanura salina desaparece el día 900 y las surgencias termales, el día 1000. Desde entonces dejan de afectar a los Blobs.
 

@@ -3,7 +3,7 @@ import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './ge
 import { species } from './species.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
-import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, isBlob, log, random } from './world.ts'
+import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, isBlob, isGuardingGestation, log, random } from './world.ts'
 import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
 export const attachmentDays = 10
@@ -130,6 +130,13 @@ export function advanceBits(world: World, bites: Bite[]) {
   }
 }
 
+function defendGestation(world: World, blob: BlobAnimal, bite: AdultBite) {
+  if (random(world) >= 0.5) return false
+  bite.energy = 0
+  die(world, bite, `la defensa de la gestación de ${entityLabel(blob)}`)
+  return true
+}
+
 function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) {
   const hours = biteTraits(bite).flightHours - bite.bite.flightHours
   const origin = { x: bite.x, y: bite.y }
@@ -138,18 +145,22 @@ function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) 
   const flown = bite.traveledTodayKm - before
   bite.bite.flightHours += flown / flightSpeed
   bite.energy -= flown * 0.15
-  if (flown === 0) return
   for (const blob of blobs) {
     if (blob.died !== null || latitudeSeparationKm(origin, blob, PRIMORDIAL_RADIUS_KM) > flown + 0.22) continue
     const { biteCounterChance, biteCounterDamage } = blobTraits(blob)
-    if (biteCounterChance === 0) continue
+    const guarding = isGuardingGestation(world, blob)
+    if (!guarding && (flown === 0 || biteCounterChance === 0)) continue
     const angle = distance(origin, blob) / PRIMORDIAL_RADIUS_KM
     if (angle * PRIMORDIAL_RADIUS_KM > flown + 0.22) continue
     const offset = bearingTo(origin, blob) - bite.heading
     const along = Math.atan2(Math.sin(angle) * Math.cos(offset), Math.cos(angle)) * PRIMORDIAL_RADIUS_KM
     const nearestPoint = destinationAt(origin, bite.heading, Math.max(0, Math.min(flown, along)), PRIMORDIAL_RADIUS_KM)
     if (distance(nearestPoint, blob) > 0.22) continue
-    if (random(world) >= biteCounterChance) continue
+    if (guarding) {
+      if (defendGestation(world, blob, bite)) break
+      continue
+    }
+    if (flown === 0 || biteCounterChance === 0 || random(world) >= biteCounterChance) continue
     bite.energy -= biteCounterDamage
     log(world, 'interacción', `${entityLabel(blob)} hirió al Bite ${entityLabel(bite)} durante su vuelo.`, undefined, bite.id)
     if (bite.energy <= 0) die(world, bite, `un contraataque de ${entityLabel(blob)}`)
@@ -196,6 +207,7 @@ function followMeal(world: World, bite: AdultBite, activity: BiteActivity) {
 
   const host = world.entities[activity.host] as BlobAnimal
   moveTowards(bite, host, Infinity)
+  if (host.died === null && isGuardingGestation(world, host) && defendGestation(world, host, bite)) return
   if (host.died === null && world.day - activity.since >= attachmentDays) {
     die(world, host, `un ataque de ${entityLabel(bite)} tras diez días adherido`)
   } else if (host.died === null) {
@@ -306,7 +318,8 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
       continue
     }
     if (activity) followMeal(world, bite, activity)
-    if (bite.bite.activity?.kind === 'attached') occupied.add(bite.bite.activity.host)
+    if (bite.died !== null) living--
+    else if (bite.bite.activity?.kind === 'attached') occupied.add(bite.bite.activity.host)
   }
 
   for (const bite of adults) {

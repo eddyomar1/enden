@@ -52,6 +52,8 @@ export type Animal = Organism & {
   physiology?: Physiology
   lastEncounter?: BlobEncounter
   territoryCenter?: Point
+  gestation?: { due: number; father: number; offspring: Birth[] }
+  guardingMother?: number
   bite?: BiteState
 }
 
@@ -59,6 +61,12 @@ export type BlobAnimal = Animal & { species: 'blob'; physiology: Physiology }
 
 export function isBlob(entity: Entity): entity is BlobAnimal {
   return entity.kind === 'fauna' && entity.species === 'blob' && entity.physiology !== undefined
+}
+
+export function isGuardingGestation(world: World, blob: BlobAnimal) {
+  const mother = blob.guardingMother === undefined ? undefined : world.entities[blob.guardingMother]
+  return blob.sex === 'male' && mother !== undefined && isBlob(mother) && mother.died === null
+    && mother.gestation?.father === blob.id
 }
 
 export type Plant = Organism & {
@@ -177,7 +185,8 @@ export function mobility(world: World, animal: Animal) {
   const kmPerDay = traits
     ? Math.min(speed * hours, Math.max(0, animal.energy) / traits.energyPerKm)
     : speed * hours
-  return { kmPerHour: speed, kmPerDay }
+  const activity = animal.gestation ? 0.5 : 1
+  return { kmPerHour: speed * activity, kmPerDay: kmPerDay * activity }
 }
 
 export function offspringDispersalKm(plant: Plant) {
@@ -938,16 +947,39 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
 }
 
 function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
-  let living = blobs.filter((blob) => blob.died === null).length
+  let plannedPopulation = 0
+  for (const mother of blobs) {
+    if (mother.died !== null) continue
+    plannedPopulation++
+    const gestation = mother.gestation
+    if (!gestation) continue
+    plannedPopulation += gestation.offspring.length
+    if (world.day < gestation.due) continue
+    const father = world.entities[gestation.father] as BlobAnimal
+    for (const birth of gestation.offspring) {
+      const child = addEntity(world, 'blob', mother, birth) as BlobAnimal
+      child.physiology = inheritTolerance(child.physiology, mother.physiology, father.physiology)
+      log(world, 'nacimiento', 'Nació ' + entityLabel(child) + ' por reproducción sexual.', undefined, child.id)
+    }
+    delete mother.gestation
+  }
+
   const ready = (blob: BlobAnimal, reserve: number) =>
-    readyToReproduce(world, blob) && blob.energy >= blobTraits(blob).capacity * reserve
+    !blob.gestation && readyToReproduce(world, blob) && blob.energy >= blobTraits(blob).capacity * reserve
   for (const parent of blobs) {
-    if (living >= 180) break
+    if (plannedPopulation >= 180) break
     if (parent.sex === 'male' || !ready(parent, parent.sex === 'asexual' ? 0.87 : 0.64)) continue
     const clonal = parent.sex === 'asexual'
     if (random(world) >= species.blob.fertility * (clonal ? 0.65 : 1)) continue
-    let father: BlobAnimal | undefined
-    if (!clonal) {
+    const location = { x: parent.x, y: parent.y }
+    if (clonal) {
+      const child = addEntity(world, 'blob', parent, inheritFromSingle(world, parent)) as BlobAnimal
+      child.sex = 'asexual'
+      child.physiology = inheritTolerance(child.physiology, parent.physiology)
+      log(world, 'nacimiento', 'Nació ' + entityLabel(child) + ' por reproducción asexual.', undefined, child.id)
+      plannedPopulation++
+    } else {
+      let father: BlobAnimal | undefined
       let closest = 0.90
       for (const candidate of blobs) {
         if (candidate.sex !== 'male' || !ready(candidate, 0.69)) continue
@@ -958,21 +990,21 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
         closest = separation
       }
       if (!father) continue
-    }
-    const birth = father ? inheritFromPair(world, parent, father) : inheritFromSingle(world, parent)
-    const child = addEntity(world, 'blob', parent, birth) as BlobAnimal
-    if (clonal) child.sex = 'asexual'
-    child.physiology = inheritTolerance(child.physiology, parent.physiology, father?.physiology)
-    parent.energy -= blobTraits(parent).capacity * breedingCosts[parent.sex] / 100
-    parent.lastReproduced = world.day
-    parent.territoryCenter = { x: child.x, y: child.y }
-    if (father) {
+      const count = 2 + Math.floor(random(world) * 7)
+      if (plannedPopulation + count > 180) continue
+      const mate = father
+      const offspring = Array.from({ length: count }, () => inheritFromPair(world, parent, mate))
+      parent.gestation = { due: world.day + 10, father: father.id, offspring }
+      father.guardingMother = parent.id
       father.energy -= blobTraits(father).capacity * breedingCosts.male / 100
       father.lastReproduced = world.day
-      father.territoryCenter = parent.territoryCenter
+      father.territoryCenter = location
+      plannedPopulation += count
+      log(world, 'interacción', `${entityLabel(parent)} comenzó una gestación de diez días.`, undefined, parent.id)
     }
-    living++
-    log(world, 'nacimiento', 'Nació ' + entityLabel(child) + (clonal ? ' por reproducción asexual.' : ' por reproducción sexual.'), undefined, child.id)
+    parent.energy -= blobTraits(parent).capacity * breedingCosts[parent.sex] / 100
+    parent.lastReproduced = world.day
+    parent.territoryCenter = location
   }
 }
 
