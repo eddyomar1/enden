@@ -20,9 +20,11 @@ El territorio empieza en el lugar de la última reproducción, incluida la divis
 
 Un Blob muerto deja un cadáver que permanece durante 100 días o hasta que lo coman cinco Blobs distintos. Cada comida aporta hasta 20 puntos de energía, dentro de la capacidad del comensal, y provoca 12 puntos de daño base antes de aplicar su tolerancia y resistencia muscular. Los cadáveres disponibles aparecen como cruces en el globo al acercarte y se pueden abrir desde **Poblaciones → Cadáveres**.
 
+Las crías sexuales de Blob tienen el doble de probabilidad de mutación por alelo que las asexuales. Con la tasa base del 10 %, tienen un 20 %. La llanura salina desaparece el día 900 y las surgencias termales, el día 1000. Desde entonces dejan de afectar a los Blobs.
+
 ### Bit y Bite
 
-El mundo empieza con seis Bites adultos y diez Bits. Un **Bit** es una larva acuática. La primera generación completa la metamorfosis en 50 días. Las corrientes transportan las larvas desde la puesta hacia las zonas habitadas por Blobs. Un Blob puede cazar una larva por hasta 36 puntos de energía y comer cadáveres de Bites adultos. Cuando se agota el biofilm, los Blobs amplían su búsqueda de larvas y cadáveres.
+El mundo empieza con seis Bites adultos y diez Bits. Un **Bit** es una larva acuática. La primera generación completa la metamorfosis en 50 días. Las corrientes transportan las larvas desde la puesta hacia las zonas habitadas por Blobs. Un Blob puede cazar una larva por hasta 60 puntos de energía y comer cadáveres de Bites adultos. Cuando se agota el biofilm, los Blobs amplían su búsqueda de larvas y cadáveres.
 
 El **Bite** adulto vuela y los Blobs no pueden cazarlo vivo. Si logra adherirse a un Blob, lo acompaña, lo hiere y lo mata al décimo día si todavía vive. Después reserva y come el cadáver durante cinco días sin sufrir daño. Si el anfitrión muere antes, los cinco días empiezan desde su muerte. Si encuentra un cadáver que ya existía, empiezan al reservarlo. Los Blobs dejan pasar los cadáveres que están reservados.
 

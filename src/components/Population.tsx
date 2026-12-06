@@ -182,7 +182,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
     if (entity.kind === 'fauna') sexes[entity.sex]++
     if (isBite(entity) && entity.bite.stage === 'larva') larvae++
   }
-  const survivingBanks = primordialPatches.filter(({ endDay }) => endDay !== undefined && sample.day < endDay)
+  const survivingBanks = primordialPatches.filter(({ element, endDay }) => element === 'biofilm' && endDay !== undefined && sample.day < endDay)
 
   function release(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

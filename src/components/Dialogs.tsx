@@ -6,6 +6,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { scenarioSpecies, species } from '../simulation/species.ts'
 import type { Scenario } from '../simulation/species.ts'
 import { moistureAt, skeletalMutationFactor } from '../simulation/world.ts'
+import { sexualBlobMutationMultiplier } from '../simulation/blob.ts'
 import type { Climate, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
@@ -95,7 +96,8 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
           <input aria-label="Mutación por alelo en todas las zonas" type="range" min="0" max="0.22" step="0.005" value={mutation}
             onChange={(event) => { setMutation(Number(event.target.value)); setFeedback('') }} />
         </label>
-        <p className="field-hint">La tasa de mutación se aplica a los próximos nacimientos.{world.scenario === 'evolution'
+        <p className="field-hint">La tasa de mutación se aplica a los próximos nacimientos.{primordial
+          && ` Los Blobs de reproducción sexual tienen un ${Math.round(mutation * sexualBlobMutationMultiplier * 1000) / 10} % de probabilidad por alelo.`}{world.scenario === 'evolution'
           && ` Los loci del esqueleto del Axial usan el ${percent(skeletalMutationFactor)} de esa tasa.`}</p>
         <div className="form-actions">
           <button type="submit" className="button primary"><SlidersHorizontal size={16} /> Aplicar cambios</button>

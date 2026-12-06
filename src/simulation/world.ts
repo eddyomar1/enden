@@ -5,6 +5,7 @@ import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
+import { sexualBlobMutationMultiplier } from './blob.ts'
 import { advanceBites, biteMobility, isBite, seedBites, advanceBits, bitNutrition } from './bite.ts'
 import type { Bite, BiteState } from './bite.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
@@ -198,11 +199,11 @@ export function founderGenome(world: World, id: SpeciesId): Birth {
   return { genome: [strand(), strand()], mutations: [[], []], parents: null, generation: 1 }
 }
 
-function mutateChromosome(world: World, chromosome: Chromosome): [Chromosome, number[]] {
+function mutateChromosome(world: World, chromosome: Chromosome, rate = world.mutationRate): [Chromosome, number[]] {
   const mutations: number[] = []
   const genes = chromosome.map((allele, index) => {
     const skeletal = index >= 10
-    if (random(world) >= world.mutationRate * (skeletal ? skeletalMutationFactor : 1)) return allele
+    if (random(world) >= rate * (skeletal ? skeletalMutationFactor : 1)) return allele
     mutations.push(index)
     const variation = skeletal ? 0.16 : index >= 8 ? 0.18 : chromosome.length > 4 ? 0.32 : 0.24
     return clamp(allele + between(world, -variation, variation), 0, 1)
@@ -216,7 +217,8 @@ function gamete(world: World, parent: Animal) {
   const crossover = random(world) < 0.45 ? Math.floor(between(world, 1, length)) : length
   const chromosome = parent.genome[origin].map((allele, index) =>
     index < crossover ? allele : parent.genome[1 - origin][index])
-  return mutateChromosome(world, chromosome)
+  const rate = parent.species === 'blob' ? Math.min(1, world.mutationRate * sexualBlobMutationMultiplier) : world.mutationRate
+  return mutateChromosome(world, chromosome, rate)
 }
 
 export function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
@@ -976,7 +978,10 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
 function advancePrimordial(world: World) {
   if (world.day === soupEndDay) log(world, 'ambiente', 'Día 100. Se agotaron por completo los nutrientes de la Sopa.')
   for (const patch of primordialPatches) {
-    if (patch.endDay === world.day) log(world, 'ambiente', `Se agotó el biofilm de ${patch.label}.`)
+    if (patch.endDay !== world.day || !patch.label) continue
+    if (patch.element === 'biofilm') log(world, 'ambiente', `Se agotó el biofilm de ${patch.label}.`)
+    else if (patch.element === 'salt') log(world, 'ambiente', 'Desapareció la llanura salina.')
+    else if (patch.element === 'vent') log(world, 'ambiente', 'Desaparecieron las surgencias termales.')
   }
   const corpses = Object.values(world.corpses).filter((corpse) => {
     if (world.day < corpse.expires || corpse.reservedBy !== undefined) return true

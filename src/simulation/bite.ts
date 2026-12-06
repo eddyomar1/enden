@@ -9,7 +9,7 @@ import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 export const attachmentDays = 10
 export const feedingDays = 5
 export const clutchSize = 10
-export const bitNutrition = 36
+export const bitNutrition = 60
 export const bitColor = '#f3d686'
 
 type BiteActivity =

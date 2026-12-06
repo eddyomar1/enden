@@ -7,6 +7,7 @@ export type BlobMode = 'female' | 'male' | 'asexual'
 export const founderModes: Record<BlobMode, number> = { female: 5, male: 5, asexual: 10 }
 export const breedingCosts: Record<BlobMode, number> = { female: 10, male: 40, asexual: 60 }
 export const soupEndDay = 100
+export const sexualBlobMutationMultiplier = 2
 export const maxTolerance = 100
 export const peacefulCompatibility = 69
 export const clashDamage = 15
@@ -33,9 +34,9 @@ export const primordialPatches: readonly Patch[] = [
   { x: 390, y: 251, radiusKm: 5.9, element: 'biofilm', label: 'Banco noroccidental', endDay: 600 },
   { x: 464, y: 311, radiusKm: 8.6, element: 'biofilm', label: 'Banco suroriental', endDay: 700 },
   { x: 442, y: 279, radiusKm: 6.3, element: 'biofilm', label: 'Banco oriental', endDay: 800 },
-  { x: 411, y: 311, radiusKm: 5.6, element: 'salt', label: 'Llanura salina' },
-  { x: 442, y: 248, radiusKm: 5.7, element: 'vent', label: 'Surgencias termales' },
-  { x: 572, y: 390, radiusKm: 13, element: 'vent' },
+  { x: 411, y: 311, radiusKm: 5.6, element: 'salt', label: 'Llanura salina', endDay: 900 },
+  { x: 442, y: 248, radiusKm: 5.7, element: 'vent', label: 'Surgencias termales', endDay: 1000 },
+  { x: 572, y: 390, radiusKm: 13, element: 'vent', endDay: 1000 },
 ]
 
 export type Tolerance = { value: number; days: number; lastDay: number | null; lastDamage: number }
