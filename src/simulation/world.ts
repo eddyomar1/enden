@@ -420,7 +420,7 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
     lineages: {}, nextLineage: 1, pendingSplits: [],
   }
   if (scenario === 'primordial') {
-    const foodPatches = primordialPatches.filter((patch) => elements[patch.element].food > 0 && patchStrength(patch, 0) > 0)
+    const foodPatches = primordialPatches.filter((patch) => !patch.refuge && elements[patch.element].food > 0 && patchStrength(patch, 0) > 0)
     let foundingIndex = 0
     for (const [sex, count] of Object.entries(founderModes) as [BlobMode, number][]) {
       for (let index = 0; index < count; index++) {
@@ -909,7 +909,7 @@ function findBit(blob: BlobAnimal, larvae: Bite[], inTerritory: (point: Point) =
   return bit && { bit, separation: closest }
 }
 
-function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bite[], guardedBodies: Entity[], hasNutrients: boolean) {
+function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bite[], guardedBodies: Entity[], patchAvailability: ReadonlyMap<(typeof primordialPatches)[number], number>, hasNutrients: boolean) {
   const traits = blobTraits(blob)
   const budget = mobility(world, blob).kmPerDay
   const center = blob.territoryCenter
@@ -919,7 +919,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
   let target: (typeof primordialPatches)[number] | undefined
   let best = 0
   for (const patch of hunting || scavenging ? [] : primordialPatches) {
-    const food = elements[patch.element].food * patchStrength(patch, world.day)
+    const food = elements[patch.element].food * (patchAvailability.get(patch) ?? 0)
     if (food === 0 || !inTerritory(patch)) continue
     const separation = distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM)
     const trip = Math.max(0, separation - patch.radiusKm * 0.80)
@@ -958,7 +958,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
 
   const exposures = new Map<ElementId, number>()
   for (const patch of primordialPatches) {
-    const strength = patchStrength(patch, world.day)
+    const strength = patchAvailability.get(patch) ?? 0
     if (strength <= 0 || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
     exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, strength))
   }
@@ -1079,8 +1079,14 @@ function advancePrimordial(world: World) {
   advanceBits(world, bites)
   const larvae = bites.filter((bite) => bite.died === null && bite.bite.stage === 'larva')
   const guardedBodies = corpses.flatMap(({ id, reservedBy }) => reservedBy === undefined ? [] : [world.entities[id]])
-  const hasNutrients = primordialPatches.some((patch) => elements[patch.element].food > 0 && patchStrength(patch, world.day) > 0)
-  for (const blob of blobs) swimBlob(world, blob, corpses, larvae, guardedBodies, hasNutrients)
+  const patchAvailability = new Map(primordialPatches.map((patch) => {
+    const strength = patchStrength(patch, world.day)
+    if (!patch.refuge) return [patch, strength] as const
+    const crowd = blobs.filter((blob) => distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= patch.radiusKm).length
+    return [patch, strength / (1 + crowd / 24)] as const
+  }))
+  const hasNutrients = primordialPatches.some((patch) => !patch.refuge && elements[patch.element].food > 0 && patchStrength(patch, world.day) > 0)
+  for (const blob of blobs) swimBlob(world, blob, corpses, larvae, guardedBodies, patchAvailability, hasNutrients)
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]
     if (a.energy <= 0) continue

@@ -1,4 +1,4 @@
-import { blobTraits, breedingCosts } from './blob.ts'
+import { blobTraits, breedingCosts, primordialPatches } from './blob.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { species } from './species.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
@@ -25,6 +25,7 @@ type Adult = {
   mate?: number
   nest?: Point
   nextNestSearch?: number
+  nestSearchFailed?: boolean
 }
 
 export type BiteState = { stage: 'larva'; driftTo: Point; mortalityProgress?: number } | Adult
@@ -33,7 +34,8 @@ type AdultBite = Bite & { bite: Adult }
 
 const flightKmPerEnergy = 5
 const flightSpeed = species.bite.movement.kmPerHour
-const maximumClutchPopulation = 400
+const maximumClutchPopulation = 100
+export const fallbackNestFraction = 0.30
 const distance = (a: Point, b: Point) => distanceKm(a, b, PRIMORDIAL_RADIUS_KM)
 const antipodeKm = Math.PI * PRIMORDIAL_RADIUS_KM
 
@@ -228,12 +230,13 @@ function followMeal(world: World, bite: AdultBite, activity: BiteActivity) {
   }
 }
 
-function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<number>) {
+function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<number>, attachmentChance: number) {
   const carcasses = Object.values(world.corpses).flatMap(({ id, reservedBy }) => {
     const entity = world.entities[id]
     return reservedBy === undefined && entity.species === 'blob' ? [entity] : []
   })
-  const target = nearest(bite, [...carcasses, ...blobs.filter((blob) => blob.died === null && !occupied.has(blob.id))], 6)
+  const target = nearest(bite, carcasses, 10)
+    ?? nearest(bite, blobs.filter((blob) => blob.died === null && !occupied.has(blob.id)), 6)
   if (!target) {
     const heading = bite.heading + (random(world) - 0.5) * 1.4
     fly(world, bite, destinationAt(bite, heading, 3, PRIMORDIAL_RADIUS_KM), blobs)
@@ -245,7 +248,8 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
     startFeeding(world, bite, target, world.day)
     return
   }
-  if (!isBlob(target) || random(world) >= 0.08) return
+  const shelter = primordialPatches.some((patch) => patch.refuge && distance(target, patch) <= patch.radiusKm)
+  if (!isBlob(target) || random(world) >= attachmentChance * (shelter ? 0.12 : 1)) return
   if (random(world) < blobTraits(target).biteEscapeChance) {
     log(world, 'interacción', `${entityLabel(target)} esquivó el ataque del Bite ${entityLabel(bite)}.`, undefined, target.id)
     return
@@ -281,6 +285,8 @@ function readyToLay(bite: AdultBite, day: number) {
 function clearMating(bite: AdultBite, mate?: AdultBite) {
   delete bite.bite.mate
   delete bite.bite.nest
+  delete bite.bite.nestSearchFailed
+  delete bite.bite.nextNestSearch
   if (mate?.bite.mate === bite.id) delete mate.bite.mate
 }
 
@@ -305,6 +311,8 @@ function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, b
 
 export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
   const adults = bites.filter(isAdult)
+  const preyAbundance = blobs.filter((blob) => blob.died === null).length
+  const attachmentChance = 0.08 * Math.min(1, Math.max(0.03, (preyAbundance / 110) ** 2))
   const byId = new Map(adults.map((bite) => [bite.id, bite]))
   const occupied = new Set<number>()
   let living = bites.filter((bite) => bite.died === null).length
@@ -334,7 +342,7 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
     const mate = bite.bite.mate === undefined ? undefined : byId.get(bite.bite.mate)
     if (!readyToLay(bite, world.day) || (mate && !readyToLay(mate, world.day))) {
       clearMating(bite, mate)
-      hunt(world, bite, blobs, occupied)
+      hunt(world, bite, blobs, occupied, attachmentChance)
       continue
     }
     if (bite.sex === 'male') {
@@ -352,10 +360,12 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
     const availableSlots = maximumClutchPopulation - living
     if (availableSlots <= 0) continue
 
-    const separation = biteTraits(bite).nestDistanceKm
+    const preferred = biteTraits(bite).nestDistanceKm
+    const separation = bite.bite.nestSearchFailed ? preferred * fallbackNestFraction : preferred
     if (bite.bite.nest && !canLayAt(bite.bite.nest, blobs, separation)) delete bite.bite.nest
     if (!bite.bite.nest && world.day >= (bite.bite.nextNestSearch ?? 0)) {
       bite.bite.nest = nearestNest(bite, blobs, separation)
+      if (!bite.bite.nest) bite.bite.nestSearchFailed = true
       bite.bite.nextNestSearch = world.day + 4
     }
     if (!bite.bite.nest) continue

@@ -394,7 +394,7 @@ test('Enden 1.5 reparte cuarenta y cinco Blobs en las zonas de alimento y la res
   }
   const groups = ['female', 'male', 'asexual']
   assert.deepEqual(groups.map((mode) => founders.filter((blob) => blob.sex === mode).length), [15, 15, 15])
-  for (const patch of primordialPatches.filter(({ element }) => element === 'soup' || element === 'biofilm')) {
+  for (const patch of primordialPatches.filter(({ element, refuge }) => !refuge && (element === 'soup' || element === 'biofilm'))) {
     const local = founders.filter((blob) => distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= patch.radiusKm)
     assert(groups.every((mode) => local.some((blob) => blob.sex === mode)))
   }

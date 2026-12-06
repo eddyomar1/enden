@@ -129,11 +129,17 @@ test('la puesta sexual o asexual tiene entre una y diez larvas a cien kilómetro
   const waiting = advanceWorld(isolate(world, [host, { ...rival, ...opposite }, layingAdult]), 1)
   assert.equal(waiting.nextId, world.nextId)
   assert.equal(waiting.entities[layingAdult.id].bite.fed, true)
+  assert.equal(waiting.entities[layingAdult.id].bite.nestSearchFailed, true)
+  const fallback = advanceWorld(waiting, 12)
+  assert(Object.values(fallback.entities).some((entity) => entity.parents?.includes(layingAdult.id)))
 })
 
 test('el biofilm de cada banco desaparece cien días después del anterior', () => {
-  const banks = primordialPatches.filter((patch) => patch.element === 'biofilm')
+  const banks = primordialPatches.filter((patch) => patch.element === 'biofilm' && !patch.refuge)
   assert.deepEqual(banks.map((patch) => patch.endDay), [200, 300, 400, 500, 600, 700, 800])
+  const refuges = primordialPatches.filter((patch) => patch.refuge)
+  assert.equal(refuges.length, 2)
+  assert(refuges.every((patch) => patchStrength(patch, 1600) > 0))
   for (const bank of banks) {
     assert.equal(patchStrength(bank, bank.endDay - 1), 1)
     assert.equal(patchStrength(bank, bank.endDay), 0)

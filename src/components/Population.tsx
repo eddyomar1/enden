@@ -246,7 +246,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             {activeMetric === 'compound' && 'Concentración media en el brezo y carga acumulada en los herbívoros terrestres.'}
           </p>
           {primordial && <p className="field-hint">Nutrientes de la Sopa el día {sample.day} · {percent(soupNutrients(sample.day))}. Se agotan por completo el día {soupEndDay}.</p>}
-          {primordial && <p className="field-hint">Bancos de biofilm activos · {survivingBanks.length}
+          {primordial && <p className="field-hint">Bancos temporales de biofilm activos · {survivingBanks.length} · Refugios renovables · {primordialPatches.filter((patch) => patch.refuge && sample.day > 0).length}
             {survivingBanks.length > 0 && ` · próximo agotamiento el día ${survivingBanks[0].endDay}`}</p>}
         </div>
       </section>

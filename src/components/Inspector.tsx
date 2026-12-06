@@ -7,7 +7,7 @@ import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
 import { isGuardingGestation } from '../simulation/world.ts'
 import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, isOpenBlobAllele, maxTolerance, musclePointsPerAllele, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
-import { attachmentDays, biteTraits, feedingDays, isBite } from '../simulation/bite.ts'
+import { attachmentDays, biteTraits, fallbackNestFraction, feedingDays, isBite } from '../simulation/bite.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
 import { distanceKm } from '../simulation/geography.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
@@ -93,7 +93,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         {bite && development && <>
           <div><dt>Duración larvaria</dt><dd>{development.maturityDays} días</dd></div>
           {bite.stage === 'larva' && entity.died === null && <div><dt>Metamorfosis en</dt><dd>{Math.max(0, development.maturityDays - ageOf(world, entity))} días</dd></div>}
-          <div><dt>Distancia mínima de puesta</dt><dd>{distance.format(development.nestDistanceKm)} km de los Blobs</dd></div>
+          <div><dt>Distancia preferida de puesta</dt><dd>{distance.format(development.nestDistanceKm)} km de los Blobs{bite.stage === 'adult' && bite.nestSearchFailed && ` · alternativa desde ${distance.format(development.nestDistanceKm * fallbackNestFraction)} km`}</dd></div>
           <div><dt>Autonomía de vuelo adulta</dt><dd>{distance.format(development.flightHours)} h</dd></div>
           {bite.stage === 'adult' && <>
             <div><dt>Vuelo del último día</dt><dd>{distance.format(bite.flightHours)} h</dd></div>
