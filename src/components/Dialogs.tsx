@@ -41,7 +41,7 @@ export function Modal({ title, wide, onClose, children }: { title: string; wide?
 
 type EnvironmentProps = {
   world: World
-  apply: (zone: ZoneId, climate: Climate, mutation: number) => void
+  apply: (zone: ZoneId, climate: Climate, mutation: number, bodyMutation?: boolean) => void
   connect: (open: boolean) => void
 }
 
@@ -50,6 +50,7 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
   const [zone, setZone] = useState<ZoneId>(primordial ? 'ocean' : 'valley')
   const [draft, setDraft] = useState(world.climate[zone])
   const [mutation, setMutation] = useState(world.mutationRate)
+  const [bodyMutation, setBodyMutation] = useState(world.bodyMutationEnabled)
   const [feedback, setFeedback] = useState('')
   const marine = zone === 'ocean'
 
@@ -66,7 +67,7 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    apply(zone, draft, mutation)
+    apply(zone, draft, mutation, primordial ? bodyMutation : undefined)
     setFeedback('Se aplicaron los parámetros en el día ' + world.day + '.')
   }
 
@@ -99,6 +100,9 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
         <p className="field-hint">La tasa de mutación se aplica a los próximos nacimientos.{primordial
           && ` Los Blobs de reproducción sexual tienen un ${Math.round(mutation * sexualBlobMutationMultiplier * 1000) / 10} % de probabilidad por alelo.`}{world.scenario === 'evolution'
           && ` Los loci del esqueleto del Axial usan el ${percent(skeletalMutationFactor)} de esa tasa.`}</p>
+        {primordial && <label className="field-hint">
+          <input type="checkbox" checked={bodyMutation} onChange={(event) => { setBodyMutation(event.target.checked); setFeedback('') }} /> Permitir mutaciones anatómicas en los Blobs
+        </label>}
         <div className="form-actions">
           <button type="submit" className="button primary"><SlidersHorizontal size={16} /> Aplicar cambios</button>
           {feedback && <span className="field-hint" role="status">{feedback}</span>}

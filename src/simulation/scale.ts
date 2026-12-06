@@ -1,7 +1,8 @@
 import { isBasal, species } from './species.ts'
 import type { SpeciesId } from './species.ts'
 import { phenotype } from './evolution.ts'
-import { blobTraits } from './blob.ts'
+import { blobTailFraction, blobTraits } from './blob.ts'
+import { ancestralBlobBody, blobBodyExtent } from './blobBody.ts'
 import { biteTraits, isBite } from './bite.ts'
 export { PLANET_RADIUS_KM } from './terrain.ts'
 import { ageOf, gene, isBlob } from './world.ts'
@@ -46,7 +47,11 @@ export function individualSize(world: World, entity: Entity) {
   const massFactor = growth * (0.8 + (traits?.torso ?? gene(entity, 0)) * 0.4)
   const lengthGrowth = (1 + (traits?.sizeBonus ?? 0)) * (traits?.lengthGrowth ?? 1)
   const thicknessGrowth = traits?.thicknessGrowth ?? 1
-  return { massKg: adult.massKg * massFactor * lengthGrowth ** 3 * thicknessGrowth ** 2, lengthM: adult.lengthM * Math.cbrt(massFactor) * lengthGrowth }
+  const bodyLength = traits ? blobBodyExtent(entity.body ?? ancestralBlobBody, blobTailFraction(traits.tail)).length : 1
+  return {
+    massKg: adult.massKg * massFactor * lengthGrowth ** 3 * thicknessGrowth ** 2 * (traits?.bodyMassFactor ?? 1),
+    lengthM: adult.lengthM * Math.cbrt(massFactor) * lengthGrowth * bodyLength,
+  }
 }
 
 const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })

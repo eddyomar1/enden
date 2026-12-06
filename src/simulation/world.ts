@@ -5,6 +5,8 @@ import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, isOpenBlobAllele, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
+import { ancestralBlobBody, blobBodyPerformance, bodyChangeLabels, crossBlobBodies, mutateBlobBody } from './blobBody.ts'
+import type { BlobBody, BodyChange, BodyPerformance } from './blobBody.ts'
 import { sexualBlobMutationMultiplier } from './blob.ts'
 import { advanceBites, biteMobility, isBite, seedBites, advanceBits } from './bite.ts'
 import type { Bite, BiteState } from './bite.ts'
@@ -22,6 +24,9 @@ type Birth = {
   mutations: [number[], number[]]
   parents: [number] | [number, number] | null
   generation: number
+  body?: BlobBody
+  bodyChange?: BodyChange
+  bodyPerformance?: BodyPerformance
 }
 
 type Contact =
@@ -79,7 +84,7 @@ export type Plant = Organism & {
 
 export type Entity = Animal | Plant
 export type Climate = { rain: number; temperature: number }
-export type EventKind = 'ambiente' | 'nacimiento' | 'muerte' | 'interacción' | 'población' | 'especiación'
+export type EventKind = 'ambiente' | 'nacimiento' | 'muerte' | 'interacción' | 'población' | 'especiación' | 'anatomía'
 export type WorldEvent = { id: number; day: number; kind: EventKind; text: string; zone?: ZoneId; entity?: number }
 
 export type Reading = { count: number; trait: number; compound: number }
@@ -99,6 +104,9 @@ export type World = {
   climate: Record<ZoneId, Climate>
   crossingOpen: boolean
   mutationRate: number
+  bodyMutationEnabled: boolean
+  nextBodyPart: number
+  bodyRng: number
   events: WorldEvent[]
   interventions: WorldEvent[]
   history: Sample[]
@@ -180,7 +188,8 @@ export function mobility(world: World, animal: Animal) {
   const condition = clamp(animal.energy / 65, 0.28, 1)
   const traits = isBlob(animal) ? blobTraits(animal) : null
   const flexion = traits ? 0.75 + gene(animal, 3) * 0.5 : 1
-  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * (traits?.tail ?? gene(animal, 1))) * growth * condition * flexion
+  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * (traits?.tail ?? gene(animal, 1)))
+    * growth * condition * flexion * (traits?.swimFactor ?? 1)
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
   const kmPerDay = traits
     ? Math.min(speed * hours, Math.max(0, animal.energy) / traits.energyPerKm)
@@ -205,7 +214,10 @@ export function founderGenome(world: World, id: SpeciesId): Birth {
   function strand(): Chromosome {
     return species[id].baseline.map((value) => clamp(value + between(world, -0.25, 0.25), 0.02, 0.98))
   }
-  return { genome: [strand(), strand()], mutations: [[], []], parents: null, generation: 1 }
+  return {
+    genome: [strand(), strand()], mutations: [[], []], parents: null, generation: 1,
+    ...(id === 'blob' ? { body: ancestralBlobBody, bodyPerformance: blobBodyPerformance(ancestralBlobBody) } : {}),
+  }
 }
 
 function mutateChromosome(world: World, chromosome: Chromosome, speciesId: SpeciesId, rate = world.mutationRate): [Chromosome, number[]] {
@@ -239,6 +251,7 @@ export function inheritFromPair(world: World, mother: Animal, father: Animal): B
     mutations: [firstMutations, secondMutations],
     parents: [mother.id, father.id],
     generation: Math.max(mother.generation, father.generation) + 1,
+    ...inheritBlobBody(world, mother, father),
   }
 }
 
@@ -250,7 +263,22 @@ export function inheritFromSingle(world: World, parent: Entity): Birth {
     mutations: [firstMutations, secondMutations],
     parents: [parent.id],
     generation: parent.generation + 1,
+    ...inheritBlobBody(world, parent),
   }
+}
+
+function inheritBlobBody(world: World, parent: Entity, father?: Animal): Pick<Birth, 'body' | 'bodyChange' | 'bodyPerformance'> {
+  if (!isBlob(parent)) return {}
+  const draw = () => {
+    world.bodyRng = (Math.imul(1664525, world.bodyRng) + 1013904223) >>> 0
+    return world.bodyRng / 4294967296
+  }
+  const maternal = parent.body ?? ancestralBlobBody
+  const body = father ? crossBlobBodies(maternal, father.body ?? ancestralBlobBody, draw) : maternal
+  const chance = Math.min(0.7, world.mutationRate * 0.6 * (father ? sexualBlobMutationMultiplier : 1))
+  if (!world.bodyMutationEnabled || chance === 0 || draw() >= chance) return { body, bodyPerformance: blobBodyPerformance(body) }
+  const mutated = mutateBlobBody(body, draw, () => 'estructura-' + world.nextBodyPart++)
+  return { body: mutated.body, bodyChange: mutated.change, bodyPerformance: blobBodyPerformance(mutated.body) }
 }
 
 function fromZones<T>(value: (zone: ZoneId) => T) {
@@ -334,7 +362,7 @@ export function addEntity(world: World, id: SpeciesId, point: Point, birth: Birt
 
 export function log(world: World, kind: EventKind, message: string, zone?: ZoneId, entity?: number, manual = false) {
   const event = { id: world.nextEvent++, day: world.day, kind, text: message, zone, entity }
-  if (kind === 'ambiente' || kind === 'especiación' || manual) {
+  if (kind === 'ambiente' || kind === 'especiación' || kind === 'anatomía' || manual) {
     world.interventions.push(event)
     return
   }
@@ -386,7 +414,9 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
   const world: World = {
     seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {}, corpses: {},
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
-    mutationRate: scenario === 'classic' ? 0.035 : 0.10, crossingOpen: false, events: [], interventions: [], history: [],
+    mutationRate: scenario === 'classic' ? 0.035 : 0.10, bodyMutationEnabled: true, nextBodyPart: 1,
+    bodyRng: (seed ^ 0x61c88647) >>> 0,
+    crossingOpen: false, events: [], interventions: [], history: [],
     lineages: {}, nextLineage: 1, pendingSplits: [],
   }
   if (scenario === 'primordial') {
@@ -950,6 +980,13 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
   }
 }
 
+function recordBlobBirth(world: World, child: BlobAnimal, sexual: boolean) {
+  log(world, 'nacimiento', 'Nació ' + entityLabel(child) + (sexual ? ' por reproducción sexual.' : ' por reproducción asexual.'), undefined, child.id)
+  if (child.bodyChange) {
+    log(world, 'anatomía', `${entityLabel(child)} · ${bodyChangeLabels[child.bodyChange.kind]}.`, undefined, child.id)
+  }
+}
+
 function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
   let plannedPopulation = 0
   for (const mother of blobs) {
@@ -963,7 +1000,7 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
     for (const birth of gestation.offspring) {
       const child = addEntity(world, 'blob', mother, birth) as BlobAnimal
       child.physiology = inheritTolerance(child.physiology, mother.physiology, father.physiology)
-      log(world, 'nacimiento', 'Nació ' + entityLabel(child) + ' por reproducción sexual.', undefined, child.id)
+      recordBlobBirth(world, child, true)
     }
     delete mother.gestation
   }
@@ -980,7 +1017,7 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
       const child = addEntity(world, 'blob', parent, inheritFromSingle(world, parent)) as BlobAnimal
       child.sex = 'asexual'
       child.physiology = inheritTolerance(child.physiology, parent.physiology)
-      log(world, 'nacimiento', 'Nació ' + entityLabel(child) + ' por reproducción asexual.', undefined, child.id)
+      recordBlobBirth(world, child, false)
       plannedPopulation++
     } else {
       let father: BlobAnimal | undefined
@@ -1181,6 +1218,14 @@ export function setMutationRate(world: World, rate: number): World {
   const next = copyWorld(world)
   next.mutationRate = bounded
   log(next, 'ambiente', 'La probabilidad de mutación quedó en ' + (bounded * 100).toLocaleString('es') + ' % por alelo.')
+  return next
+}
+
+export function setBodyMutation(world: World, enabled: boolean): World {
+  if (world.scenario !== 'primordial' || world.bodyMutationEnabled === enabled) return world
+  const next = copyWorld(world)
+  next.bodyMutationEnabled = enabled
+  log(next, 'ambiente', enabled ? 'Se activaron las mutaciones anatómicas de los Blobs.' : 'Se desactivaron las mutaciones anatómicas de los Blobs.')
   return next
 }
 

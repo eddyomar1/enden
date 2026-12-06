@@ -1,4 +1,4 @@
-import { advanceWorld, createWorld, DAYS_PER_SEASON, DEFAULT_SEED, introduce, setAllele, setClimate, setCrossing, setMutationRate } from './world.ts'
+import { advanceWorld, createWorld, DAYS_PER_SEASON, DEFAULT_SEED, introduce, setAllele, setBodyMutation, setClimate, setCrossing, setMutationRate } from './world.ts'
 import type { Climate, Entity, Sample, World } from './world.ts'
 import type { Scenario, SpeciesId } from './species.ts'
 import type { ZoneId } from './terrain.ts'
@@ -7,7 +7,7 @@ export type Lab = { world: World; reference: World | null; forkDay: number | nul
 export type Action =
   | { type: 'advance'; days: number }
   | { type: 'nextSeason' }
-  | { type: 'environment'; zone: ZoneId; climate: Climate; mutation: number }
+  | { type: 'environment'; zone: ZoneId; climate: Climate; mutation: number; bodyMutation?: boolean }
   | { type: 'connect'; open: boolean }
   | { type: 'allele'; id: number; strand: 0 | 1; locus: number; value: number }
   | { type: 'introduce'; species: SpeciesId; zone: ZoneId; count: number }
@@ -26,8 +26,10 @@ export function reduce(lab: Lab, action: Action): Lab {
         reference: lab.reference ? advanceWorld(lab.reference, days) : null,
       }
     }
-    case 'environment':
-      return { ...lab, world: setMutationRate(setClimate(world, action.zone, action.climate), action.mutation) }
+    case 'environment': {
+      const next = setMutationRate(setClimate(world, action.zone, action.climate), action.mutation)
+      return { ...lab, world: action.bodyMutation === undefined ? next : setBodyMutation(next, action.bodyMutation) }
+    }
     case 'connect':
       return { ...lab, world: setCrossing(world, action.open) }
     case 'allele':

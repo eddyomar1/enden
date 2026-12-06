@@ -43,7 +43,8 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
     }
   }
 
-  const projected: ProjectedBone[] = [...anatomy.bones, ...(anatomy.connectors ?? [])].map((bone) => ({ bone, points: bone.points.map(project) }))
+  const projected: ProjectedBone[] = [...anatomy.bones, ...(anatomy.connectors ?? []), ...(anatomy.muscles ?? [])]
+    .map((bone) => ({ bone, points: bone.points.map(project) }))
   const opacity = ctx.globalAlpha
   ctx.save()
   ctx.lineCap = 'round'
@@ -71,10 +72,11 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
       }
     }
     for (const { bone, points } of projected) {
-      if (bone.region !== 'limbs' || bone.id.endsWith('girdle')) continue
+      if (bone.skinRadius === undefined && (bone.region !== 'limbs' || bone.tissue || bone.id.endsWith('girdle'))) continue
+      const diameter = bone.skinRadius === undefined ? bone.radius * 4 : bone.skinRadius * 2
       surface.push({ depth: depthOf(points), draw: () => {
-        stroke(ctx, points, '#253c34', Math.max(2.5, bone.radius * scale * 5.8))
-        stroke(ctx, points, anatomy.color, Math.max(1.4, bone.radius * scale * 4.0))
+        stroke(ctx, points, '#253c34', Math.max(2.5, diameter * scale * 1.3))
+        stroke(ctx, points, anatomy.color, Math.max(1.4, diameter * scale))
       } })
     }
     const head = anatomy.skin[anatomy.skin.length - 2]
@@ -98,13 +100,15 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
       const diameter = Math.max(1.25, bone.radius * scale * 2)
       stroke(ctx, points, marked ? '#455d34' : '#696756', diameter + (marked ? 4 : 1.3))
       const light = depthOf(points) / Math.max(1, anatomy.torsoWidth)
-      const color = bone.tissue === 'joint' ? '#91c8ec' : bone.tissue === 'ligament' ? '#75e8bb' : light > 0 ? '#ebdfba' : '#b9af93'
+      const color = bone.tissue === 'joint' ? '#91c8ec' : bone.tissue === 'ligament' ? '#75e8bb'
+        : bone.tissue === 'muscle' ? '#ed998c' : light > 0 ? '#ebdfba' : '#b9af93'
       if (bone.tissue === 'ligament') ctx.setLineDash([3, 2])
       stroke(ctx, points, marked ? '#dfffaa' : color, diameter)
       if (bone.tissue === 'ligament') ctx.setLineDash([])
     }
-    ordered.forEach((entry) => drawBone(entry, false))
-    const marked = ordered.find(({ bone }) => bone.id === selected)
+    const visible = ordered.filter(({ bone }) => layer === 'xray' || bone.tissue !== 'muscle' || bone.id === selected)
+    visible.forEach((entry) => drawBone(entry, false))
+    const marked = visible.find(({ bone }) => bone.id === selected)
     if (marked) drawBone(marked, true)
   }
 
@@ -125,7 +129,7 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
     ctx.fillText(label, 14, y - 6)
   }
   ctx.restore()
-  return layer === 'body' ? [] : projected
+  return layer === 'body' ? [] : projected.filter(({ bone }) => layer === 'xray' || bone.tissue !== 'muscle' || bone.id === selected)
 }
 
 export function hitBone(projected: ProjectedBone[], x: number, y: number) {

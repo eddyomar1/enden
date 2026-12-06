@@ -205,7 +205,7 @@ export default function App() {
         {dialog === 'populations' && <Populations world={world} selectedSpecies={selectedSpecies} notice={notice} inspect={(id) => inspect(id, true)}
           onSpecies={setSelectedSpecies} introduce={(id, zone, count) => dispatch({ type: 'introduce', species: id, zone, count })} />}
         {dialog === 'journal' && <Journal world={world} inspect={(id) => inspect(id, true)} />}
-        {dialog === 'environment' && <Environment world={world} apply={(zone, climate, mutation) => dispatch({ type: 'environment', zone, climate, mutation })}
+        {dialog === 'environment' && <Environment world={world} apply={(zone, climate, mutation, bodyMutation) => dispatch({ type: 'environment', zone, climate, mutation, bodyMutation })}
           connect={(open) => dispatch({ type: 'connect', open })} />}
         {dialog === 'experiment' && <Experiment world={world} reference={reference} forkDay={forkDay}
           onFork={() => { setRunning(false); dispatch({ type: 'fork' }) }} onDiscard={() => dispatch({ type: 'discard' })}

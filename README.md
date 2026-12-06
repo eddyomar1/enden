@@ -24,6 +24,14 @@ Las hembras de Blob tienen camadas de dos a ocho crías tras diez días de gesta
 
 Las crías sexuales de Blob tienen el doble de probabilidad de mutación por alelo que las asexuales. Con la tasa base del 10 %, tienen un 20 %. La llanura salina desaparece el día 900 y las surgencias termales, el día 1000. Desde entonces dejan de afectar a los Blobs.
 
+### Evolución anatómica de los Blobs
+
+Los fundadores comparten dos huesos, una articulación y un músculo caudal. El genoma estructural indica cómo se conectan sus segmentos y dónde se ancla y se activa cada músculo. En cada reproducción pueden aparecer divisiones, duplicaciones, conexiones nuevas, cambios de forma o pérdidas de piezas. Las crías sexuales pueden combinar segmentos y músculos de ambos padres. Las piezas heredadas conservan su identificador para poder seguirlas en el linaje.
+
+El simulador estima cuánto empuje, resistencia y esfuerzo produce cada cuerpo a lo largo de un ciclo de nado. Esa estimación afecta la velocidad, la masa y el gasto de energía. Tener más piezas puede ayudar o dificultar el nado. El modelo usa una aproximación del nado y admite hasta 12 segmentos además del torso y 24 músculos por Blob.
+
+En **Explorar anatomía** se puede recorrer el ciclo de nado, ver los músculos en **Rayos X** y comparar las piezas y el coste de traslado con un familiar. En **Bitácora → Anatomía** quedan registradas las mutaciones que aparecen al nacer. Para comparar partidas, crea una rama y desmarca **Permitir mutaciones anatómicas en los Blobs** en **Entorno**. Las piezas que ya existen se pueden seguir heredando.
+
 ### Bit y Bite
 
 La tolerancia de un Blob a las larvas empieza en 50 y aumenta con el contacto. Comer un Bit aporta hasta 60 puntos de energía y aplica 6 puntos de daño base, reducidos por la tolerancia y la resistencia muscular. Los Blobs musculosos pueden contraatacar a un Bite que vuele a menos de 220 m, con hasta un 25 % de probabilidad y un daño que aumenta con la fuerza. La musculatura y la longitud de la cola dan oportunidades independientes de esquivar la adhesión, de hasta 30 % y 35 %, respectivamente.

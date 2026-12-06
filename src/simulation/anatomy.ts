@@ -1,11 +1,12 @@
 import { phenotype } from './evolution.ts'
 import { gene, isBlob } from './world.ts'
-import { blobTraits } from './blob.ts'
+import { blobTailFraction, blobTraits } from './blob.ts'
+import { ancestralBlobBody, blobBodyExtent, interpolateBodyPoint, poseBlobBody } from './blobBody.ts'
 import type { Animal, BlobAnimal, Entity } from './world.ts'
 
 export type Point3 = { x: number; y: number; z: number }
 export type BoneRegion = 'head' | 'torso' | 'limbs' | 'tail'
-export type Bone = { id: string; name: string; region: BoneRegion; points: Point3[]; radius: number; loci: number[]; tissue?: 'joint' | 'ligament' }
+export type Bone = { id: string; name: string; region: BoneRegion; points: Point3[]; radius: number; loci: number[]; tissue?: 'joint' | 'ligament' | 'muscle'; skinRadius?: number; structure?: string }
 export type SkinSection = { center: Point3; breadth: number; height: number }
 export type AxialAnimal = Animal & { species: 'axial' }
 export type AnatomicalAnimal = AxialAnimal | BlobAnimal
@@ -19,6 +20,8 @@ export type Anatomy = {
   color: string
   bones: Bone[]
   connectors?: Bone[]
+  muscles?: Bone[]
+  footprint?: number
   skin: SkinSection[]
 }
 
@@ -37,34 +40,70 @@ export function boneLength({ points }: Bone) {
 
 function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy {
   const { torso, tail, thicknessGrowth } = blobTraits(animal)
-  const angle = pose * (0.28 + gene(animal, 3) * 0.82)
-  const tailLength = length * (0.27 + tail * 0.22)
-  const hinge = -length / 2 + tailLength
-  const width = length * (0.17 + torso * 0.15) * thicknessGrowth
+  const body = animal.body ?? ancestralBlobBody
+  const tailFraction = blobTailFraction(tail)
+  const extent = blobBodyExtent(body, tailFraction)
+  const baseline = length / extent.length
+  const tailLength = baseline * tailFraction
+  const torsoLength = baseline - tailLength
+  const offset = extent.center * baseline
+  const width = baseline * (0.17 + torso * 0.15) * thicknessGrowth
   const height = width * 0.67
-  const radius = length * (0.018 + torso * 0.018)
-  const tailPoint = (t: number, z = 0) => point(hinge - tailLength * t * Math.cos(angle), tailLength * t * Math.sin(angle), z)
+  const radius = baseline * (0.018 + torso * 0.018)
+  const place = ({ x, y, z }: Point3) => point(x - offset, y, z)
+  const at = (t: number, y = 0, z = 0) => place(point(torsoLength * t, y, z))
+  const swing = 0.28 + gene(animal, 3) * 0.82
+  const posed = poseBlobBody(body, pose * Math.PI / 2, tailLength, torsoLength, swing)
   const bones: Bone[] = [
-    { id: 'core', name: 'Hueso del torso', region: 'torso', points: [point(hinge, 0, 0), point(length * 0.30, 0, height * 0.10)], radius, loci: [0, 1] },
-    { id: 'rudder', name: 'Hueso de la cola', region: 'tail', points: [tailPoint(0), tailPoint(0.89)], radius: radius * 0.66, loci: [0, 1, 3] },
+    { id: 'core', name: 'Hueso del torso', region: 'torso', points: [at(0), at(0.76, 0, height * 0.10)], radius, loci: [0, 1] },
   ]
-  const connectors: Bone[] = [
-    { id: 'hinge', name: 'Articulación caudal', region: 'tail', points: [point(hinge, 0, -radius * 0.25), point(hinge, 0, radius * 0.25)], radius: radius * 1.36, loci: [3], tissue: 'joint' },
-    { id: 'spring', name: 'Ligamento elástico', region: 'tail', points: [point(hinge + length * 0.13, width * 0.12, height * 0.20), point(hinge, width * 0.10, height * 0.24), tailPoint(0.36, height * 0.16)], radius: radius * 0.28, loci: [1, 3], tissue: 'ligament' },
-  ]
+  const connectors: Bone[] = []
+  for (const part of posed.values()) {
+    const { segment, start, end } = part
+    const original = segment.id === 'rudder'
+    const label = original ? 'caudal' : segment.id
+    const region = original || segment.parent === 'rudder' ? 'tail' : 'limbs'
+    const thickness = tailLength * segment.radius
+    bones.push({ id: segment.id, name: original ? 'Hueso de la cola' : `Hueso · ${label}`, region,
+      points: [place(start), place(end)], radius: thickness * 0.55, skinRadius: thickness * 1.6,
+      loci: [0, 1, 3], structure: segment.id })
+    if (segment.flexibility <= 0) continue
+    connectors.push({ id: original ? 'hinge' : 'joint-' + segment.id, name: `Articulación · ${label}`, region,
+      points: [place({ ...start, z: start.z - thickness * 0.28 }), place({ ...start, z: start.z + thickness * 0.28 })],
+      radius: thickness * 0.7, loci: [3], tissue: 'joint', structure: segment.id })
+    const parent = segment.parent === null ? undefined : posed.get(segment.parent)
+    const base = parent ? interpolateBodyPoint(parent.start, start, 0.72)
+      : interpolateBodyPoint(start, point(torsoLength, 0, 0), 0.18)
+    const distal = interpolateBodyPoint(start, end, 0.35)
+    connectors.push({ id: original ? 'spring' : 'ligament-' + segment.id, name: `Ligamento · ${label}`, region,
+      points: [base, start, distal].map((p) => place({ ...p, z: p.z + thickness * 0.75 })),
+      radius: thickness * 0.16, loci: [1, 3], tissue: 'ligament', structure: segment.id })
+  }
+  const muscles: Bone[] = body.muscles.flatMap((muscle) => {
+    const part = posed.get(muscle.segment)
+    if (!part) return []
+    const parent = part.segment.parent === null ? undefined : posed.get(part.segment.parent)
+    const start = parent ? interpolateBodyPoint(parent.start, parent.end, muscle.from)
+      : point(torsoLength * muscle.from, 0, 0)
+    const end = interpolateBodyPoint(part.start, part.end, muscle.to)
+    const thickness = tailLength * part.segment.radius
+    const lateral = thickness * 1.25 * muscle.side
+    const anchor = (p: Point3) => place({ ...p, y: p.y + lateral, z: p.z + thickness * 0.42 })
+    return [{ id: muscle.id, name: muscle.id === 'swimmer' ? 'Músculo caudal' : `Músculo · ${muscle.id}`,
+      region: muscle.segment === 'rudder' ? 'tail' : 'limbs', points: [anchor(start), anchor(end)],
+      radius: thickness * (0.13 + muscle.strength * 0.22), loci: [4], tissue: 'muscle', structure: muscle.id }]
+  })
   const skin: SkinSection[] = [
-    { center: tailPoint(1), breadth: 0, height: 0 },
-    { center: tailPoint(0.77), breadth: width * 0.42, height: height * 0.18 },
-    { center: tailPoint(0.43), breadth: width * 0.24, height: height * 0.22 },
-    { center: tailPoint(0), breadth: width * 0.21, height: height * 0.33 },
-    { center: point(hinge + length * 0.10), breadth: width * 0.76, height: height * 0.82 },
-    { center: point(length * 0.13), breadth: width, height },
-    { center: point(length * 0.30), breadth: width * 0.89, height: height * 0.86 },
-    { center: point(length * 0.43), breadth: width * 0.56, height: height * 0.59 },
-    { center: point(length / 2), breadth: 0, height: 0 },
+    { center: at(0), breadth: width * 0.24, height: height * 0.28 },
+    { center: at(0.18), breadth: width * 0.76, height: height * 0.82 },
+    { center: at(0.44), breadth: width, height },
+    { center: at(0.68), breadth: width * 0.89, height: height * 0.86 },
+    { center: at(0.89), breadth: width * 0.56, height: height * 0.59 },
+    { center: at(1), breadth: 0, height: 0 },
   ]
-  return { length, torsoLength: length - tailLength, torsoWidth: width * 2, vertebrae: 0, ribs: 0, limbPairs: 0,
-    color: `hsl(${148 + gene(animal, 2) * 32} 55% 64%)`, bones, connectors, skin }
+  return { length, torsoLength, torsoWidth: width * 2, footprint: Math.max(length, extent.span * baseline),
+    vertebrae: 0, ribs: 0, limbPairs: 0, color: `hsl(${148 + gene(animal, 2) * 32} 55% 64%)`,
+    bones, connectors, muscles, skin }
 }
 
 export function buildAnatomy(animal: AnatomicalAnimal, length: number, pose = 0): Anatomy {

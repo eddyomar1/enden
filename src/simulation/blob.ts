@@ -2,6 +2,7 @@ import { distanceKm } from './geography.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
 import type { BlobAnimal } from './world.ts'
+import { ancestralBlobBody, blobBodyPerformance } from './blobBody.ts'
 
 export type BlobMode = 'female' | 'male' | 'asexual'
 export const founderModes: Record<BlobMode, number> = { female: 15, male: 15, asexual: 15 }
@@ -50,7 +51,7 @@ export function isOpenBlobAllele(species: string, locus: number) {
   return species === 'blob' && (locus === 0 || locus === 1 || locus === 4)
 }
 
-export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
+export function blobTraits({ genome: [a, b], body = ancestralBlobBody, bodyPerformance }: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance'>) {
   const widthGene = a[0] / 2 + b[0] / 2
   const tailGene = a[1] / 2 + b[1] / 2
   const scale = Math.max(1, widthGene, tailGene)
@@ -61,13 +62,16 @@ export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
   const muscleGrowth = muscle + Math.log(Math.max(1, rawMuscle))
   const widthGrowth = Math.log(Math.max(1, widthGene))
   const tailGrowth = Math.log(Math.max(1, tailGene))
+  const performance = bodyPerformance ?? blobBodyPerformance(body)
   return {
     torso,
     tail,
     capacity: (80 + 40 * torso) * (1 + 0.4 * widthGrowth),
     lengthGrowth: 1 + 0.35 * widthGrowth + 0.45 * tailGrowth,
     thicknessGrowth: 1 + 0.65 * widthGrowth,
-    energyPerKm: 2 * (1 - 0.30 * tail),
+    energyPerKm: 2 * (1 - 0.30 * tail) * performance.energy,
+    swimFactor: performance.speed,
+    bodyMassFactor: performance.mass,
     muscle,
     musclePoints: rawMuscle * musclePointsPerAllele,
     attackChance: 0.08 * muscle ** 2,
@@ -78,8 +82,12 @@ export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
     biteCounterDamage: 12 * muscleGrowth,
     biteEscapeChance: 1 - (1 - 0.30 * muscle) * (1 - 0.35 * tail),
     sizeBonus: 0.0025 * muscleGrowth,
-    maintenance: 3.1 + 1.35 * torso + 0.60 * muscleGrowth + 0.8 * widthGrowth,
+    maintenance: 3.1 + 1.35 * torso + 0.60 * muscleGrowth + 0.8 * widthGrowth + performance.maintenance,
   }
+}
+
+export function blobTailFraction(tail: number) {
+  return 0.27 + tail * 0.22
 }
 
 export function canAttack(attacker: BlobMode, target: BlobMode) {

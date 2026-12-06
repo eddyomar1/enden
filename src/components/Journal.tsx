@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, CloudSun, FlaskConical, GitFork, HeartPulse, Leaf, UsersRound } from 'lucide-react'
+import { ArrowUpRight, Bone, BookOpen, CloudSun, FlaskConical, GitFork, HeartPulse, Leaf, UsersRound } from 'lucide-react'
 import { useState } from 'react'
 import type { EventKind, World } from '../simulation/world.ts'
 import { zones } from '../simulation/terrain.ts'
@@ -10,6 +10,7 @@ const eventKinds = {
   interacción: { icon: FlaskConical, text: 'Interacción' },
   población: { icon: UsersRound, text: 'Población' },
   especiación: { icon: GitFork, text: 'Especiación' },
+  anatomía: { icon: Bone, text: 'Anatomía' },
 }
 
 export function Journal({ world, inspect }: { world: World; inspect: (id: number) => void }) {
@@ -24,7 +25,8 @@ export function Journal({ world, inspect }: { world: World; inspect: (id: number
         <label className="field compact"><span>Eventos</span>
           <select aria-label="Filtrar eventos" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
             <option value="all">Todos</option>
-            {Object.entries(eventKinds).map(([id, kind]) => <option key={id} value={id}>{kind.text}</option>)}
+            {Object.entries(eventKinds).filter(([id]) => id !== 'anatomía' || world.scenario === 'primordial')
+              .map(([id, kind]) => <option key={id} value={id}>{kind.text}</option>)}
           </select>
         </label>
       </div>
