@@ -1,22 +1,28 @@
 import { distanceKm } from './geography.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
+import type { BlobAnimal } from './world.ts'
 
 export type BlobMode = 'female' | 'male' | 'asexual'
 export const founderModes: Record<BlobMode, number> = { female: 5, male: 5, asexual: 10 }
 export const breedingCosts: Record<BlobMode, number> = { female: 10, male: 40, asexual: 60 }
 export const soupEndDay = 100
+export const maxTolerance = 100
+export const peacefulCompatibility = 69
+export const clashDamage = 15
+export const corpseLifetime = 100
+export const corpseMeals = 5
 
 export const elements = {
   soup: { name: 'Nutrientes de la Sopa', color: '#f6cf7d', food: 12, damage: 1.2 },
   biofilm: { name: 'Biofilm', color: '#7ee6a3', food: 9, damage: 1.4 },
   salt: { name: 'Sales minerales', color: '#aabcea', food: 0, damage: 6 },
   vent: { name: 'Surgencia termal', color: '#f58f73', food: 0, damage: 9 },
-  blob: { name: 'Contacto con otro Blob', color: '#8ce7c5', food: 0, damage: 1.3 },
+  corpse: { name: 'Cadáver de Blob', color: '#e0b39c', food: 20, damage: 15 },
 } as const
 
 export type ElementId = keyof typeof elements
-type Patch = Point & { element: Exclude<ElementId, 'blob'>; radiusKm: number; label?: string }
+type Patch = Point & { element: Exclude<ElementId, 'corpse'>; radiusKm: number; label?: string }
 export const primordialPatches: readonly Patch[] = [
   { ...soupRegion, element: 'soup', label: 'Sopa' },
   { x: 442, y: 279, radiusKm: 6.3, element: 'biofilm', label: 'Banco de biofilm' },
@@ -33,6 +39,8 @@ export const primordialPatches: readonly Patch[] = [
 
 export type Tolerance = { value: number; days: number; lastDay: number | null; lastDamage: number }
 export type Physiology = { seed: number; tolerances: Partial<Record<ElementId, Tolerance>> }
+export type Corpse = { id: number; expires: number; eaters: number[] }
+export type BlobEncounter = { other: number; day: number; compatibility: number; damage: number }
 
 export function soupNutrients(day: number) {
   return Math.max(0, 1 - day / soupEndDay)
@@ -62,9 +70,9 @@ export function expose(physiology: Physiology, element: ElementId, day: number, 
   const previous = physiology.tolerances[element]
   if (previous?.lastDay === day) return { physiology, damage: 0 }
   const value = previous
-    ? Math.min(1, previous.value + (previous.lastDay === null ? 0 : 0.25))
+    ? Math.min(maxTolerance, previous.value + (previous.lastDay === null ? 0 : 0.25))
     : innate(physiology, element)
-  const damage = baseDamage * (1 - value)
+  const damage = baseDamage * (1 - value / maxTolerance)
   const entry = { value, days: (previous?.days ?? 0) + 1, lastDay: day, lastDamage: damage }
   return { physiology: { ...physiology, tolerances: { ...physiology.tolerances, [element]: entry } }, damage }
 }
@@ -80,4 +88,33 @@ export function inheritTolerance(child: Physiology, mother: Physiology, father?:
     tolerances[id] = { value, days: 0, lastDay: null, lastDamage: 0 }
   }
   return { ...child, tolerances }
+}
+
+export function blobCompatibility(first: BlobAnimal, second: BlobAnimal) {
+  const [a, b] = first.genome
+  const [c, d] = second.genome
+  let distance = 0
+  for (let locus = 0; locus < a.length; locus++) {
+    const aligned = Math.abs(a[locus] - c[locus]) + Math.abs(b[locus] - d[locus])
+    const swapped = Math.abs(a[locus] - d[locus]) + Math.abs(b[locus] - c[locus])
+    distance += Math.min(aligned, swapped)
+  }
+  const similarity = (1 - distance / (2 * a.length)) * 100
+  return Math.round(similarity * 1e8) / 1e8
+}
+
+function robustness(blob: BlobAnimal) {
+  const [a, b] = blob.genome
+  const traits = a.reduce((sum, allele, locus) => sum + allele + b[locus], 0) * 100 / (2 * a.length)
+  const ids = Object.keys(elements) as ElementId[]
+  const tolerances = ids.reduce((sum, id) => sum + (blob.physiology.tolerances[id]?.value ?? 0), 0) / ids.length
+  return (traits + tolerances) / 2
+}
+
+export function blobClash(first: BlobAnimal, second: BlobAnimal) {
+  const compatibility = blobCompatibility(first, second)
+  if (compatibility > peacefulCompatibility) return { compatibility, loser: null }
+  const difference = robustness(first) - robustness(second)
+  const loser = Math.abs(difference) < 1e-9 ? null : difference < 0 ? first.id : second.id
+  return { compatibility, loser }
 }

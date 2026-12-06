@@ -7,7 +7,7 @@ const eventKinds = {
   ambiente: { icon: CloudSun, text: 'Entorno' },
   nacimiento: { icon: Leaf, text: 'Nacimiento' },
   muerte: { icon: HeartPulse, text: 'Muerte' },
-  interacción: { icon: FlaskConical, text: 'Química' },
+  interacción: { icon: FlaskConical, text: 'Interacción' },
   población: { icon: UsersRound, text: 'Población' },
   especiación: { icon: GitFork, text: 'Especiación' },
 }

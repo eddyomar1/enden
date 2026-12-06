@@ -672,6 +672,8 @@ svg { flex-shrink: 0; }
 .tolerance-readings dd { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
 .tolerance-readings dd strong { color: var(--green); font-family: var(--mono); }
 .tolerance-readings dd small { display: block; margin-top: 3px; font-size: 10px; }
+.corpse-list { margin-top: 12px; border-top: 1px solid var(--line-soft); padding-top: 8px; }
+.corpse-list summary { color: var(--text); font-size: 12px; cursor: pointer; }
 @media (max-width: 620px) {
   .anatomy-fields, .anatomy-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .anatomy-models.comparing { grid-template-columns: minmax(0, 1fr); }

@@ -3,8 +3,8 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { breedingCosts, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
-import type { BlobMode, ElementId, Physiology } from './blob.ts'
+import { blobClash, breedingCosts, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
@@ -47,6 +47,7 @@ export type Animal = Organism & {
   destination: 'valley' | 'island' | null
   lineage: string | null
   physiology?: Physiology
+  lastEncounter?: BlobEncounter
 }
 
 export type BlobAnimal = Animal & { species: 'blob'; physiology: Physiology }
@@ -80,6 +81,7 @@ export type World = {
   nextId: number
   nextEvent: number
   entities: Record<number, Entity>
+  corpses: Record<number, Corpse>
   active: number[]
   climate: Record<ZoneId, Climate>
   crossingOpen: boolean
@@ -360,7 +362,7 @@ function colonyPosition(world: World, zone: 'valley' | 'island' | 'nacre', index
 
 export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution'): World {
   const world: World = {
-    seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {},
+    seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {}, corpses: {},
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
     mutationRate: scenario === 'classic' ? 0.035 : 0.10, crossingOpen: false, events: [], interventions: [], history: [],
     lineages: {}, nextLineage: 1, pendingSplits: [],
@@ -419,6 +421,7 @@ function copyWorld(world: World): World {
   return {
     ...world,
     entities: { ...world.entities },
+    corpses: { ...world.corpses },
     lineages: { ...world.lineages },
     active: [...world.active],
     history: [...world.history],
@@ -429,6 +432,7 @@ function copyWorld(world: World): World {
 
 function die(world: World, entity: Entity, cause: string) {
   entity.died = world.day
+  if (isBlob(entity)) world.corpses[entity.id] = { id: entity.id, expires: world.day + corpseLifetime, eaters: [] }
   log(world, 'muerte', entityLabel(entity) + ' murió por ' + cause + '.', entity.zone, entity.id)
 }
 
@@ -798,11 +802,44 @@ function blobContact(blobby: BlobAnimal, element: ElementId, day: number, streng
   blobby.energy -= contact.damage
 }
 
-function swimBlob(world: World, blob: BlobAnimal) {
+function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[]) {
+  if (blob.energy >= 91) return
+  let nearest: Entity | undefined
+  let closest = 2.2
+  for (const { id } of corpses) {
+    const food = world.corpses[id]
+    if (!food || food.eaters.includes(blob.id)) continue
+    const body = world.entities[id]
+    if (latitudeSeparationKm(blob, body, PRIMORDIAL_RADIUS_KM) >= closest) continue
+    const separation = distanceKm(blob, body, PRIMORDIAL_RADIUS_KM)
+    if (separation >= closest) continue
+    nearest = body
+    closest = separation
+  }
+  return nearest && { body: nearest, separation: closest }
+}
+
+function eatCorpse(world: World, blob: BlobAnimal, body: Entity) {
+  const corpse = world.corpses[body.id]
+  if (!corpse || corpse.eaters.includes(blob.id) || distanceKm(blob, body, PRIMORDIAL_RADIUS_KM) > 0.065) return
+  const food = elements.corpse
+  const meal = expose(blob.physiology, 'corpse', world.day, food.damage)
+  blob.physiology = meal.physiology
+  blob.energy = Math.min(100, blob.energy + food.food) - meal.damage
+  const eaters = [...corpse.eaters, blob.id]
+  const depleted = eaters.length >= corpseMeals
+  if (depleted) delete world.corpses[body.id]
+  else world.corpses[body.id] = { ...corpse, eaters }
+  const damage = Math.round(meal.damage * 100) / 100
+  log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${food.food} de energía y recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
+}
+
+function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
   const budget = mobility(world, blob).kmPerDay
+  const scavenging = findCorpse(world, blob, corpses)
   let target: (typeof primordialPatches)[number] | undefined
   let best = 0
-  for (const patch of primordialPatches) {
+  for (const patch of scavenging ? [] : primordialPatches) {
     const food = elements[patch.element].food * patchStrength(patch, world.day)
     if (food === 0) continue
     const separation = distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM)
@@ -813,8 +850,9 @@ function swimBlob(world: World, blob: BlobAnimal) {
   }
 
   const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
-  const heading = target && direct ? bearingTo(blob, target) : blob.heading + between(world, -0.55, 0.55)
-  const travel = budget * (direct ? 1 : 0.58)
+  const destination = scavenging?.body ?? (direct ? target : undefined)
+  const heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
+  const travel = scavenging ? Math.min(budget, scavenging.separation) : budget * (direct ? 1 : 0.58)
   const point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
   blob.heading = heading
   blob.x = point.x
@@ -836,6 +874,7 @@ function swimBlob(world: World, blob: BlobAnimal) {
     intake = Math.max(intake, elements[element].food * strength)
   }
   blob.energy = Math.min(100, blob.energy + intake * (0.78 + gene(blob, 2) * 0.52))
+  if (scavenging) eatCorpse(world, blob, scavenging.body)
 }
 
 function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
@@ -876,30 +915,50 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
 
 function advancePrimordial(world: World) {
   if (world.day === soupEndDay) log(world, 'ambiente', 'Día 100. Se agotaron por completo los nutrientes de la Sopa.')
+  const corpses = Object.values(world.corpses).filter((corpse) => {
+    if (world.day < corpse.expires) return true
+    delete world.corpses[corpse.id]
+    return false
+  })
   const blobs: BlobAnimal[] = []
   for (const id of world.active) {
     const entity = world.entities[id]
     if (!isBlob(entity)) continue
     const blob = { ...entity }
     world.entities[id] = blob
-    swimBlob(world, blob)
+    swimBlob(world, blob, corpses)
     blobs.push(blob)
   }
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]
+    if (a.energy <= 0) continue
     for (let second = first + 1; second < blobs.length; second++) {
       const b = blobs[second]
-      if (latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
-      blobContact(a, 'blob', world.day)
-      blobContact(b, 'blob', world.day)
+      if (b.energy <= 0 || latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
+      const interaction = blobClash(a, b)
+      recordEncounter(a, b, world.day, interaction)
+      recordEncounter(b, a, world.day, interaction)
+      if (interaction.loser !== null) {
+        const loser = interaction.loser === a.id ? a : b
+        log(world, 'interacción', `${entityLabel(loser)} recibió ${clashDamage} de daño en un encuentro entre Blobs.`, undefined, loser.id)
+      }
+      if (a.energy <= 0) break
     }
   }
   for (const blob of blobs) {
-    if (blob.energy <= 0) die(world, blob, 'agotamiento')
+    if (blob.energy <= 0) die(world, blob, blob.lastEncounter?.day === world.day && blob.lastEncounter.damage > 0 ? 'un choque con otro Blob' : 'agotamiento')
     else if (ageOf(world, blob) > species.blob.lifespan + gene(blob, 0) * 26) die(world, blob, 'vejez')
   }
   reproduceBlobs(world, blobs)
   world.active = world.active.filter((id) => world.entities[id].died === null)
+}
+
+function recordEncounter(blob: BlobAnimal, other: BlobAnimal, day: number, interaction: ReturnType<typeof blobClash>) {
+  const damage = interaction.loser === blob.id ? clashDamage : 0
+  blob.energy -= damage
+  const previous = blob.lastEncounter
+  if (previous?.day === day && (previous.damage > damage || (previous.damage === damage && previous.compatibility <= interaction.compatibility))) return
+  blob.lastEncounter = { other: other.id, day, compatibility: interaction.compatibility, damage }
 }
 
 function advanceDay(world: World) {

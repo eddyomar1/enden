@@ -136,7 +136,7 @@ export default function App() {
     setInspectorOpen(true)
     setDialog(null)
     const entity = world.entities[id]
-    if (center && entity?.died === null) focus(entity)
+    if (center && entity && (entity.died === null || world.corpses[id])) focus(entity)
   }
 
   function openInspector() {

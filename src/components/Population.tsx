@@ -9,7 +9,7 @@ import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
 import { adultSize, formatLength, formatMass } from '../simulation/scale.ts'
 import { percent } from './Inspector.tsx'
-import { soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { corpseMeals, soupEndDay, soupNutrients } from '../simulation/blob.ts'
 
 type ZoneFilter = 'all' | ZoneId
 type Metric = keyof Reading
@@ -152,6 +152,7 @@ function EvolvedPopulations({ world, inspect }: Pick<Props, 'world' | 'inspect'>
 
 export function Populations({ world, selectedSpecies, onSpecies, inspect, introduce, notice }: Props) {
   const primordial = world.scenario === 'primordial'
+  const corpses = Object.values(world.corpses)
   const [zone, setZone] = useState<ZoneFilter>('all')
   const [metric, setMetric] = useState<Metric>('count')
   const [historicalDay, setHistoricalDay] = useState<number | null>(null)
@@ -263,6 +264,14 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
               })}
             </div>
           ) : <p className="small-empty">No quedan individuos vivos en esta zona.</p>}
+          {primordial && <details className="corpse-list">
+            <summary>Cadáveres ({corpses.length})</summary>
+            {corpses.length ? <div className="organism-list" aria-label="Cadáveres disponibles">
+              {corpses.map(({ id, expires, eaters }) => <button className="quiet-button" key={id} onClick={() => inspect(id)}>
+                {entityLabel(world.entities[id])} · {eaters.length}/{corpseMeals} comidas · vence día {expires}<ArrowUpRight size={13} />
+              </button>)}
+            </div> : <p className="small-empty">No hay cadáveres disponibles.</p>}
+          </details>}
           {!primordial && <form className="release-form" onSubmit={release}>
             <div className="panel-title"><Leaf size={16} /><h3>Introducir fundadores</h3></div>
             <div className="release-fields">

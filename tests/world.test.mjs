@@ -12,7 +12,7 @@ import { applyUpdate, createLab, reduce, updateFrom } from '../.test-build/lab.j
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
 import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, zones } from '../.test-build/terrain.js'
 import { PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
-import { blobRegion, breedingCosts, createPhysiology, expose, inheritTolerance, soupNutrients } from '../.test-build/blob.js'
+import { blobClash, blobRegion, breedingCosts, createPhysiology, expose, inheritTolerance, soupNutrients } from '../.test-build/blob.js'
 
 const createWorld = (seed) => createScenario(seed, 'classic')
 
@@ -405,11 +405,14 @@ test('la tolerancia es individual, sube una vez por día de contacto y reduce el
   const first = outcomes.find((entry) => entry.damage === 8)
   assert.equal(expose(first.physiology, 'salt', 1, 8).physiology, first.physiology)
   const later = expose(first.physiology, 'salt', 4, 8)
-  assert.deepEqual(later.physiology.tolerances.salt, { value: 0.25, days: 2, lastDay: 4, lastDamage: 6 })
-  const immune = outcomes.find((entry) => entry.damage === 0)
-  const child = inheritTolerance(createPhysiology(42, 99), later.physiology, immune.physiology)
+  assert.deepEqual(later.physiology.tolerances.salt, { value: 0.25, days: 2, lastDay: 4, lastDamage: 7.98 })
+  const other = outcomes.find((entry) => entry.physiology.tolerances.salt.value === 1)
+  const child = inheritTolerance(createPhysiology(42, 99), later.physiology, other.physiology)
   assert.deepEqual(child.tolerances.salt, { value: 0.625, days: 0, lastDay: null, lastDamage: 0 })
-  assert.equal(expose(child, 'salt', 7, 8).damage, 3)
+  assert.equal(expose(child, 'salt', 7, 8).damage, 7.95)
+  const nearMax = { ...child, tolerances: { salt: { value: 99.875, days: 1, lastDay: 6, lastDamage: 0 } } }
+  assert.equal(expose(nearMax, 'salt', 7, 8).damage, 0)
+  assert.equal(expose(nearMax, 'salt', 7, 8).physiology.tolerances.salt.value, 100)
   assert.equal(inheritTolerance(child, later.physiology).tolerances.salt.value, 0.25)
   assert.equal(child.tolerances.vent, undefined)
 })
@@ -441,4 +444,67 @@ test('cada nacimiento descuenta el coste correcto de ambos sexos o del progenito
     break
   }
   assert(checked)
+})
+
+test('el contacto entre Blobs es inocuo por encima del 69 % y causa 15 de daño al menos fuerte en los demás casos', () => {
+  const { world } = createLab()
+  const [a, b] = world.active.map((id) => world.entities[id])
+  const clone = (blob, genes) => ({ ...blob, x: 670, y: 80, energy: 80, heading: 0, lastReproduced: 0, genome: [genes, [...genes]] })
+  const weak = clone(a, [0, 0.5, 0, 0.5])
+  const strong = clone(b, [1, 0.5, 1, 0.5])
+  assert.deepEqual(blobClash(clone(a, [0.2, 0.2, 0.2, 0.2]), clone(b, [0.51, 0.51, 0.51, 0.51])), { compatibility: 69, loser: a.id })
+  assert.deepEqual(blobClash(clone(a, [0.2, 0.2, 0.2, 0.2]), clone(b, [0.50, 0.50, 0.50, 0.50])), { compatibility: 70, loser: null })
+  assert.deepEqual(blobClash(clone(a, [0, 0, 1, 1]), clone(b, [1, 1, 0, 0])), { compatibility: 0, loser: null })
+
+  const active = [weak.id, strong.id]
+  const pair = { ...world, active, entities: { [weak.id]: weak, [strong.id]: strong } }
+  let day
+  for (let rng = 1; rng < 40; rng++) {
+    day = advanceWorld({ ...pair, rng }, 1)
+    if (day.entities[weak.id].lastEncounter) break
+  }
+  assert.equal(day.entities[weak.id].lastEncounter.damage, 15)
+  assert.equal(day.entities[strong.id].lastEncounter.damage, 0)
+  assert(Math.abs(day.entities[weak.id].energy - (80 - 3.1 - 15)) < 1e-9)
+  assert(Math.abs(day.entities[strong.id].energy - (80 - 4.45)) < 1e-9)
+})
+
+test('los cadáveres se crean al morir y caducan exactamente cien días después', () => {
+  const { world } = createLab()
+  const id = world.active[0]
+  const old = { ...world.entities[id], born: -220 }
+  const dayOne = advanceWorld({ ...world, active: [id], entities: { [id]: old } }, 1)
+  assert.equal(dayOne.entities[id].died, 1)
+  assert.deepEqual(dayOne.corpses[id], { id, expires: 101, eaters: [] })
+  const dayHundred = advanceWorld(dayOne, 99)
+  assert(dayHundred.corpses[id])
+  const expired = advanceWorld(dayHundred, 1)
+  assert.equal(expired.corpses[id], undefined)
+  assert.equal(expired.entities[id].died, 1)
+})
+
+test('comer aporta 20 de energía, aplica la tolerancia y agota el cadáver tras cinco Blobs distintos', () => {
+  const { world } = createLab()
+  const place = { x: 670, y: 80 }
+  const dead = { ...world.entities[world.active[0]], ...place, died: 0 }
+  const blobs = world.active.slice(1, 7).map((id, index) => {
+    const individual = world.entities[id]
+    const genes = [0.5, 0.5, 0.5, 0.5]
+    return { ...individual, ...place, lastReproduced: 0, energy: 50, heading: 0, genome: [genes, [...genes]],
+      physiology: { ...individual.physiology, tolerances: { corpse: { value: index === 0 ? 80 : 100, days: 0, lastDay: null, lastDamage: 0 } } } }
+  })
+  const [first, ...others] = blobs
+  const start = { ...world, active: [first.id], entities: Object.fromEntries([dead, ...blobs].map((entry) => [entry.id, entry])),
+    corpses: { [dead.id]: { id: dead.id, expires: 100, eaters: [] } } }
+  const ate = advanceWorld(start, 1)
+  assert.deepEqual(ate.corpses[dead.id].eaters, [first.id])
+  assert.deepEqual(start.corpses[dead.id].eaters, [])
+  assert(Math.abs(ate.entities[first.id].physiology.tolerances.corpse.lastDamage - 3) < 1e-9)
+  assert(Math.abs(ate.entities[first.id].energy - (50 - 3.775 + 20 - 3)) < 1e-9)
+  const repeat = advanceWorld(ate, 1)
+  assert.deepEqual(repeat.corpses[dead.id].eaters, [first.id])
+  const final = advanceWorld({ ...repeat, active: [first.id, ...others.map((blob) => blob.id)] }, 1)
+  assert.equal(final.corpses[dead.id], undefined)
+  assert.equal(others.filter((blob) => final.entities[blob.id].physiology.tolerances.corpse.days === 1).length, 4)
+  assert(others.every((blob) => final.entities[blob.id].physiology.tolerances.corpse.lastDamage === 0))
 })

@@ -168,6 +168,24 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       const cellHeight = width < 600 ? 66 : 45
       const progress = reducedMotion ? 1 : Math.min(1, (now - time.current) / 275)
       const nextPositions = new Map<number, Point>()
+      for (const { id } of Object.values(data.world.corpses)) {
+        if (currentCamera.current.scale < clusterZoom && id !== data.selected) continue
+        const body = data.world.entities[id]
+        const screen = project(view, body)
+        if (!screen) continue
+        const size = data.actualSize ? individualSize(data.world, body).lengthM * screen.pxPerMeter : 8
+        if (size < 0.75 && id !== data.selected) continue
+        const span = Math.max(2, Math.min(8, size / 2))
+        ctx.strokeStyle = id === data.selected ? '#ffdfb5' : elements.corpse.color
+        ctx.lineWidth = id === data.selected ? 2 : 1.5
+        ctx.beginPath()
+        ctx.moveTo(screen.x - span, screen.y - span)
+        ctx.lineTo(screen.x + span, screen.y + span)
+        ctx.moveTo(screen.x + span, screen.y - span)
+        ctx.lineTo(screen.x - span, screen.y + span)
+        ctx.stroke()
+        nextMarkers.push({ ...screen, id, position: body, radius: Math.max(8, span) })
+      }
       for (const [id, { from, to, length, heading, kilometers }] of visible.current) {
         const point = progress === 1 || kilometers === 0 ? to : destinationAt(from, heading, kilometers * progress, radius)
         nextPositions.set(id, point)
@@ -424,7 +442,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
             {scenarioSpecies[world.scenario].filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
               <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
             ))}
-            {primordial && (Object.keys(elements) as (keyof typeof elements)[]).filter((id) => id !== 'blob').map((id) => (
+            {primordial && (Object.keys(elements) as (keyof typeof elements)[]).map((id) => (
               <li key={id}><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</li>
             ))}
           </ul>

@@ -8,7 +8,11 @@ La simulación comienza con 20 Blobs en la Sopa: 5 hembras, 5 machos y 10 asexua
 
 La reserva inicial disminuye con el tiempo y llega a cero al comenzar el día 100. El biofilm de otras regiones es una fuente de alimento distinta. La capa **Elementos** muestra los bancos de biofilm, las llanuras salinas y las surgencias. Cada nacimiento descuenta energía a sus progenitores como porcentaje de la capacidad máxima: 10 % a la hembra, 40 % al macho o 60 % al progenitor asexual.
 
-Cada Blob tiene una tolerancia separada para cada tipo de contacto del escenario, incluido el contacto con otros Blobs. Para un elemento sin tolerancia heredada, el primer contacto establece un valor de 0 o 1 según la semilla. Cada día adicional de contacto suma 0,25 hasta un máximo de 1. La fracción de daño que recibe el organismo es `1 − tolerancia`. Las crías sexuales heredan el promedio entre ambos progenitores por elemento. Si solo uno tuvo contacto, el valor del otro es su predisposición inicial de 0 o 1. Las crías asexuales heredan la tolerancia de su único progenitor. Los días de contacto cuentan por individuo y se consultan en **Tolerancias**.
+Cada Blob tiene una tolerancia de 0 a 100 para cada elemento. Si no la heredó, el primer contacto establece un valor de 0 o 1 según la semilla. Cada día adicional de contacto suma 0,25 puntos. La fracción de daño es `1 − tolerancia / 100`, así que a 100 no recibe daño. Las crías sexuales heredan el promedio de ambos progenitores por elemento. Si solo uno tuvo contacto, el valor del otro es su predisposición de 0 o 1. Las crías asexuales heredan la tolerancia de su único progenitor.
+
+Entre Blobs, la tolerancia depende de la compatibilidad genética de la pareja. Si supera el 69 %, ambos son inmunes al contacto entre sí. Si es igual o menor, el individuo con menor puntuación pierde 15 puntos de energía. Para calcular esa puntuación se da el mismo peso al promedio de sus rasgos genéticos y al promedio de sus tolerancias. Si empatan, ninguno recibe daño. El inspector muestra el contacto y su compatibilidad en **Tolerancias**.
+
+Un Blob muerto deja un cadáver que permanece durante 100 días o hasta que lo coman cinco Blobs distintos. Cada comensal gana 20 puntos de energía, con un máximo de 100, y puede recibir hasta 15 puntos de daño según su tolerancia a los cadáveres. Los cadáveres disponibles aparecen como cruces en el globo al acercarte y se pueden abrir desde **Poblaciones → Cadáveres**.
 
 ## Orígenes
 
