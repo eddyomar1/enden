@@ -9,6 +9,7 @@ import type { Habitat, Point, ZoneId } from './terrain.ts'
 export const DEFAULT_SEED = 42061
 export const SEASONS = ['Primavera', 'Verano', 'Otoño', 'Invierno'] as const
 export const DAYS_PER_SEASON = 30
+export const skeletalMutationFactor = 0.45
 
 type Pair = [Chromosome, Chromosome]
 type Birth = {
@@ -83,6 +84,13 @@ export type World = {
 }
 
 const capacity = { land: { fauna: 167, flora: 430 }, sea: { fauna: 148, flora: 340 } }
+const landFaunaLimit = (island: string | null) => island === 'nacre' ? 56 : 78
+
+function habitatCapacity(world: World, habitat: Habitat, kind: Entity['kind']) {
+  return world.scenario === 'evolution' && habitat === 'land' && kind === 'fauna'
+    ? landFaunaLimit('bruma') + landFaunaLimit('junco') + landFaunaLimit('nacre')
+    : capacity[habitat][kind]
+}
 const HISTORY_DAYS = 360
 const EVENT_LIMIT = 220
 const facilitationDays: Record<Habitat, number> = { land: 10, sea: 14 }
@@ -171,9 +179,10 @@ function founderGenome(world: World, id: SpeciesId): Birth {
 function mutateChromosome(world: World, chromosome: Chromosome): [Chromosome, number[]] {
   const mutations: number[] = []
   const genes = chromosome.map((allele, index) => {
-    if (random(world) >= world.mutationRate) return allele
+    const skeletal = index >= 10
+    if (random(world) >= world.mutationRate * (skeletal ? skeletalMutationFactor : 1)) return allele
     mutations.push(index)
-    const variation = index >= 8 ? 0.18 : chromosome.length > 4 ? 0.32 : 0.24
+    const variation = skeletal ? 0.16 : index >= 8 ? 0.18 : chromosome.length > 4 ? 0.32 : 0.24
     return clamp(allele + between(world, -variation, variation), 0, 1)
   })
   return [genes, mutations]
@@ -329,7 +338,7 @@ function recordSample(world: World) {
   if (world.history.length > HISTORY_DAYS) world.history.shift()
 }
 
-function colonyPosition(world: World, zone: 'valley' | 'island', index: number) {
+function colonyPosition(world: World, zone: 'valley' | 'island' | 'nacre', index: number) {
   const center = zone === 'valley' && index < 28 ? foundingRegion : zones[zone]
   for (let attempt = 0; attempt < 60; attempt++) {
     const point = destinationAt(center, between(world, 0, Math.PI * 2), between(world, 0, 15))
@@ -346,7 +355,7 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
     lineages: {}, nextLineage: 1, pendingSplits: [],
   }
   const counts: Record<SpeciesId, number> = {
-    crawler: 104, swimmer: 77,
+    crawler: 104, swimmer: 77, axial: 36,
     deer: 33, hare: 45, fox: 6, lynx: 4, heather: 145, fern: 140,
     surgeon: 44, turtle: 24, grouper: 8, shark: 4, eelgrass: 97, kelp: 78, seaflower: 65,
   }
@@ -357,8 +366,13 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
       const age = Math.floor(between(world, 12, isBasal(id) ? 31 : 53))
       const plantedOnJunco = scenario === 'evolution' && species[id].kind === 'flora'
         && species[id].habitat === 'land' && index < counts[id] * 0.42
-      const point = id === 'crawler' ? colonyPosition(world, index < counts[id] / 2 ? 'valley' : 'island', index)
-        : plantedOnJunco ? colonyPosition(world, 'island', index) : foundingPosition(world, id)
+      const plantedOnNacre = scenario === 'evolution' && species[id].kind === 'flora'
+        && species[id].habitat === 'land' && index >= counts[id] * 0.86
+      let point: Point
+      if (id === 'crawler') point = colonyPosition(world, index < counts[id] / 2 ? 'valley' : 'island', index)
+      else if (id === 'axial' || plantedOnNacre) point = colonyPosition(world, 'nacre', index)
+      else if (plantedOnJunco) point = colonyPosition(world, 'island', index)
+      else point = foundingPosition(world, id)
       const entity = addEntity(world, id, point, founderGenome(world, id), age)
       entity.lastReproduced = -Math.floor(between(world, 1, 35))
       if (entity.kind === 'fauna') founders.push(entity)
@@ -369,7 +383,7 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
     }
   }
   const origin = scenario === 'evolution'
-    ? 'Dos colonias de reptantes comparten un mismo origen en Bruma y Junco. Los nadadores parten de la costa de Bruma.'
+    ? 'Los reptantes parten de Bruma y Junco, los nadadores de la costa de Bruma y los axiales de Nácar.'
     : 'Las trece especies parten de la Costa de Bruma y sus aguas cercanas.'
   log(world, 'ambiente', origin, 'valley')
   recordSample(world)
@@ -636,6 +650,7 @@ function readyToReproduce(world: World, entity: Entity) {
 
 function reproduceAnimals(world: World, animals: Animal[], habitat: Habitat) {
   let count = animals.filter((animal) => animal.died === null).length
+  const maximum = habitatCapacity(world, habitat, 'fauna')
   const islandCounts = new Map<string | null, number>()
   const islandAdaptation = new Map<string | null, number>()
   const adaptation = new Map<number, number>()
@@ -651,7 +666,7 @@ function reproduceAnimals(world: World, animals: Animal[], habitat: Habitat) {
   }
   for (const [island, sum] of islandAdaptation) islandAdaptation.set(island, sum / (islandCounts.get(island) ?? 1))
   for (const mother of animals) {
-    if (count >= capacity[habitat].fauna) break
+    if (count >= maximum) break
     const definition = species[mother.species]
     const basal = isBasal(mother.species)
     const island = zones[mother.zone].island
@@ -659,7 +674,7 @@ function reproduceAnimals(world: World, animals: Animal[], habitat: Habitat) {
     const localMean = islandAdaptation.get(island) ?? 0
     const fertility = basal ? clamp(0.32 + 0.57 * (adaptation.get(mother.id) ?? 0) / (0.05 + localMean), 0.32, 1.25) : 1
     if (!readyToReproduce(world, mother) || mother.sex !== 'female' || mother.energy < 73
-      || (basal && habitat === 'land' && localCount >= 78)
+      || (basal && habitat === 'land' && localCount >= landFaunaLimit(island))
       || random(world) >= definition.fertility * fertility
       || (habitat === 'land' && !onLand(mother.x, mother.y))) continue
     let father: Animal | undefined
@@ -866,7 +881,12 @@ export function introduce(world: World, id: SpeciesId, zone: ZoneId, count: numb
     const entity = world.entities[entityId]
     return entity.kind === kind && species[entity.species].habitat === habitat
   }).length
-  const available = Math.max(0, Math.min(Math.floor(count), capacity[habitat][kind] - occupied))
+  const island = zones[zone].island
+  const localOccupied = isBasal(id) && habitat === 'land'
+    ? world.active.filter((entityId) => world.entities[entityId].kind === 'fauna' && zones[world.entities[entityId].zone].island === island).length
+    : 0
+  const localAvailable = isBasal(id) && habitat === 'land' ? landFaunaLimit(island) - localOccupied : Infinity
+  const available = Math.max(0, Math.min(Math.floor(count), habitatCapacity(world, habitat, kind) - occupied, localAvailable))
   if (!available) return world
   const next = copyWorld(world)
   for (let index = 0; index < available; index++) {

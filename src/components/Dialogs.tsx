@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { scenarioSpecies, species } from '../simulation/species.ts'
 import type { Scenario } from '../simulation/species.ts'
-import { moistureAt } from '../simulation/world.ts'
+import { moistureAt, skeletalMutationFactor } from '../simulation/world.ts'
 import type { Climate, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
@@ -94,7 +94,8 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
           <input aria-label="Mutación por alelo en todas las zonas" type="range" min="0" max="0.22" step="0.005" value={mutation}
             onChange={(event) => { setMutation(Number(event.target.value)); setFeedback('') }} />
         </label>
-        <p className="field-hint">La tasa de mutación se aplica a los próximos nacimientos de todo el mundo.</p>
+        <p className="field-hint">La tasa de mutación se aplica a los próximos nacimientos.{world.scenario === 'evolution'
+          && ` Los loci del esqueleto del Axial usan el ${percent(skeletalMutationFactor)} de esa tasa.`}</p>
         <div className="form-actions">
           <button type="submit" className="button primary"><SlidersHorizontal size={16} /> Aplicar cambios</button>
           {feedback && <span className="field-hint" role="status">{feedback}</span>}
@@ -163,6 +164,7 @@ export function Guide({ reset }: { reset: () => void }) {
     <>
       <ol className="guide-steps">
         <li><Sprout size={22} /><div><strong>Sigue un linaje</strong><p>En Genoma puedes comparar dos criaturas ancestrales o sus descendientes. En Poblaciones aparecen las especies separadas por incompatibilidad reproductiva.</p></div></li>
+        <li><FlaskConical size={22} /><div><strong>Explora un esqueleto</strong><p>Abre un Axial de Nácar desde Poblaciones y elige Explorar anatomía. Gira el modelo, selecciona huesos y compara familiares a la misma escala.</p></div></li>
         <li><SlidersHorizontal size={22} /><div><strong>Cambia una condición</strong><p>En Entorno puedes ajustar la lluvia de una zona o abrir el paso entre islas. Usa la capa Química para ver dónde se concentra el compuesto del brezo.</p></div></li>
         <li><GitFork size={22} /><div><strong>Compara dos futuros</strong><p>Crea una rama antes de intervenir. Acelera el tiempo y compara el experimento con la referencia en el mismo día.</p></div></li>
       </ol>

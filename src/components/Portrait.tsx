@@ -3,6 +3,8 @@ import { species } from '../simulation/species.ts'
 import { gene } from '../simulation/world.ts'
 import type { Animal, Entity } from '../simulation/world.ts'
 import { phenotype } from '../simulation/evolution.ts'
+import { buildAnatomy, hasAnatomy } from '../simulation/anatomy.ts'
+import { defaultAnatomyCamera, renderAnatomy } from './anatomyScene.ts'
 
 function fill(ctx: CanvasRenderingContext2D, shape: string, color: string | CanvasGradient) {
   ctx.fillStyle = color
@@ -218,7 +220,7 @@ function seaPlant(ctx: CanvasRenderingContext2D, id: 'eelgrass' | 'kelp' | 'seaf
   ctx.restore()
 }
 
-export function Portrait({ entity }: { entity: Entity }) {
+export function Portrait({ entity, lengthM }: { entity: Entity; lengthM?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -240,6 +242,12 @@ export function Portrait({ entity }: { entity: Entity }) {
     }
     line(ctx, 'M16 76 h13 M291 76 h13 M160 3 v9 M160 139 v9', color + '50', 1)
     ctx.globalAlpha = entity.died === null ? 1 : 0.53
+    if (hasAnatomy(entity)) {
+      const model = buildAnatomy(entity, (lengthM ?? 0.1) * 100)
+      renderAnatomy(ctx, model, { width: 320, height: 151, reference: 12, camera: defaultAnatomyCamera, layer: 'body' })
+      ctx.restore()
+      return
+    }
     ctx.translate(160, 75)
     const scale = 0.80 + gene(entity, 0) * 0.23
     ctx.scale(scale, scale)
@@ -262,7 +270,7 @@ export function Portrait({ entity }: { entity: Entity }) {
       case 'seaflower': seaPlant(ctx, entity.species); break
     }
     ctx.restore()
-  }, [entity])
+  }, [entity, lengthM])
 
   return <canvas className="specimen-portrait" ref={canvas} width={640} height={302} aria-hidden="true" />
 }

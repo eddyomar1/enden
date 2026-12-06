@@ -645,6 +645,29 @@ svg { flex-shrink: 0; }
 .genetic-comparison { margin-bottom: 13px; }
 .genetic-comparison select { min-width: 0; width: 100%; }
 .genetic-comparison .specimen-portrait { position: static; display: block; margin-top: 5px; height: 96px; pointer-events: none; }
+.anatomy-open { margin: 0 14px 10px; align-self: flex-start; }
+.anatomy-viewer { display: grid; gap: 12px; }
+.anatomy-controls, .anatomy-perspectives { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.anatomy-controls { justify-content: space-between; }
+.anatomy-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+.anatomy-fields select, .anatomy-bone select { min-width: 0; width: 100%; }
+.anatomy-zoom input { width: 100%; min-width: 0; accent-color: var(--green); }
+.anatomy-models { display: grid; gap: 8px; }
+.anatomy-models.comparing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.anatomy-figure { min-width: 0; margin: 0; border: 1px solid #465b4f; border-radius: 8px; overflow: hidden; background: #17251f; }
+.anatomy-figure figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px; padding: 8px 10px; font-size: 12px; color: var(--text); }
+.anatomy-figure figcaption span { color: var(--muted); font-size: 10px; }
+.anatomy-figure canvas { display: block; width: 100%; height: clamp(155px, 34vh, 300px); cursor: grab; touch-action: none; background: radial-gradient(ellipse at center, #253e33 0%, #14231e 76%); }
+.anatomy-figure canvas:active { cursor: grabbing; }
+.anatomy-figure canvas:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; }
+.anatomy-hint, .anatomy-facts { margin: 0; }
+.anatomy-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.anatomy-bone { display: grid; gap: 5px; }
+@media (max-width: 620px) {
+  .anatomy-fields, .anatomy-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .anatomy-models.comparing { grid-template-columns: minmax(0, 1fr); }
+  .anatomy-figure canvas { height: clamp(155px, 27vh, 225px); }
+}
 .field { display: grid; gap: 5px; color: var(--muted); font-size: 11px; }
 .field.compact { display: flex; align-items: center; gap: 6px; }
 .field.compact select { padding-block: 4px; }

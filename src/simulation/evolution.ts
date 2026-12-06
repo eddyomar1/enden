@@ -46,12 +46,15 @@ export function geneticDistance(first: Animal, second: Animal): number | null {
   let distance = 0
   const [a, b] = first.genome
   const [c, d] = second.genome
+  let totalWeight = 0
   for (let locus = 0; locus < a.length; locus++) {
     const direct = Math.abs(a[locus] - c[locus]) + Math.abs(b[locus] - d[locus])
     const swapped = Math.abs(a[locus] - d[locus]) + Math.abs(b[locus] - c[locus])
-    distance += Math.min(direct, swapped) * (locus >= 8 ? 0.19 : 0.015)
+    const weight = locus === 8 || locus === 9 ? 0.19 : locus >= 10 ? 0.025 : 0.015
+    distance += Math.min(direct, swapped) * weight
+    totalWeight += 2 * weight
   }
-  return distance
+  return distance / totalWeight
 }
 
 export function compatibilityAt(distance: number) {

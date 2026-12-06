@@ -6,6 +6,7 @@ import {
 } from '../.test-build/world.js'
 import { classicSpecies, species, speciesIds } from '../.test-build/species.js'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype, reproductiveGroups } from '../.test-build/evolution.js'
+import { boneLength, buildAnatomy, hasAnatomy } from '../.test-build/anatomy.js'
 import { adultSize, individualSize, PLANET_RADIUS_KM } from '../.test-build/scale.js'
 import { applyUpdate, reduce, updateFrom } from '../.test-build/lab.js'
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
@@ -272,13 +273,13 @@ test('las rutas esféricas cruzan el meridiano y mantienen la distancia solicita
   assert(Math.abs(bearingTo(start, destination) - Math.PI / 2) < 1e-7)
 })
 
-test('Orígenes parte de dos tipos simples y la herencia modifica la forma y la conducta', () => {
+test('Orígenes parte de tres tipos simples y la herencia modifica la forma y la conducta', () => {
   const start = createScenario()
   const animals = start.active.map((id) => start.entities[id]).filter((entity) => entity.kind === 'fauna')
-  assert.deepEqual([...new Set(animals.map((animal) => animal.species))], ['crawler', 'swimmer'])
+  assert.deepEqual([...new Set(animals.map((animal) => animal.species))], ['crawler', 'swimmer', 'axial'])
   assert(animals.some((animal) => animal.species === 'crawler' && animal.zone === 'island'))
   assert(animals.some((animal) => animal.species === 'crawler' && animal.zone === 'valley'))
-  assert.deepEqual(Object.keys(start.lineages), ['crawler', 'swimmer'])
+  assert.deepEqual(Object.keys(start.lineages), ['crawler', 'swimmer', 'axial'])
   assert.equal(animals[0].genome[0].length, 10)
   assert.notEqual(animals[0].genome[0][9], setAllele(start, animals[0].id, 0, 9, 1).entities[animals[0].id].genome[0][9])
 
@@ -289,7 +290,7 @@ test('Orígenes parte de dos tipos simples y la herencia modifica la forma y la 
   for (const child of children) {
     const [mother, father] = child.parents.map((id) => next.entities[id])
     assert(geneticDistance(mother, father) < isolationDistance)
-    assert.equal(child.genome[0].length, 10)
+    assert.equal(child.genome[0].length, species[child.species].genes.length)
   }
   const [sample] = animals
   const alternate = { ...sample, genome: [Array(10).fill(0.9), Array(10).fill(0.9)] }
@@ -326,7 +327,7 @@ test('la distancia genética impide cruces y una separación sostenida se regist
   assert.equal(advanceWorld(build(pair), 36).nextId, start.nextId)
 
   const pending = advanceWorld(build(isolated), 24)
-  assert.equal(Object.keys(pending.lineages).length, 2)
+  assert.equal(Object.keys(pending.lineages).length, 3)
   assert(pending.pendingSplits.length > 0)
   const settled = advanceWorld(pending, 12)
   const split = settled.lineages['E-01']
@@ -334,4 +335,37 @@ test('la distancia genética impide cruces y una separación sostenida se regist
   assert.equal(split.day, 36)
   assert(settled.history.at(-1).lineages[split.id] >= 5)
   assert(settled.interventions.some((event) => event.kind === 'especiación'))
+})
+
+test('el Axial desarrolla un esqueleto a escala a partir de alelos heredados y mutaciones', () => {
+  const start = createScenario()
+  const axials = start.active.map((id) => start.entities[id]).filter(hasAnatomy)
+  assert(axials.every((animal) => animal.zone === 'nacre' && animal.genome[0].length === 16))
+  const averageLength = axials.reduce((sum, animal) => sum + individualSize(start, animal).lengthM * 100, 0) / axials.length
+  assert(Math.abs(averageLength - 10) < 1)
+  const origin = axials[0]
+  const mild = setAllele(setAllele(start, origin.id, 0, 10, 0), origin.id, 1, 10, 0).entities[origin.id]
+  const segmented = setAllele(setAllele(start, origin.id, 0, 10, 1), origin.id, 1, 10, 1).entities[origin.id]
+  const shortSpine = buildAnatomy(mild, 10)
+  const longSpine = buildAnatomy(segmented, 10)
+  assert.equal(shortSpine.vertebrae, 5)
+  assert.equal(longSpine.vertebrae, 11)
+  assert(longSpine.bones.every((bone) => Number.isFinite(boneLength(bone)) && boneLength(bone) > 0 && bone.radius > 0))
+  assert.equal(longSpine.skin.at(-1).center.x - longSpine.skin[0].center.x, 10)
+  assert(longSpine.bones.some((bone) => bone.region === 'limbs'))
+
+  const next = advanceWorld(start, 35)
+  const juveniles = Object.values(next.entities).filter((entity) => hasAnatomy(entity) && entity.parents)
+  assert(juveniles.length > 8)
+  let mutations = 0
+  for (const juvenile of juveniles) {
+    juvenile.genome.forEach((chromosome, strand) => {
+      const parent = next.entities[juvenile.parents[strand]]
+      for (let locus = 10; locus < chromosome.length; locus++) {
+        if (juvenile.mutations[strand].includes(locus)) mutations++
+        else assert(parent.genome.some((inherited) => inherited[locus] === chromosome[locus]))
+      }
+    })
+  }
+  assert(mutations > 0 && mutations < juveniles.length * 12 * 0.2)
 })

@@ -4,13 +4,19 @@ Enden es un simulador de evolución en un planeta de 500.000 km² con tres islas
 
 ## Orígenes
 
-Dos colonias del mismo reptante ancestral parten de Bruma y Junco, separadas por mar. Un nadador ancestral ocupa las aguas de la Costa de Bruma. La flora terrestre y marina suministra alimento. El paso del bajío permite experimentar con la conexión entre las colonias terrestres. El escenario **Archipiélago clásico** está en **Guía de campo → Nuevo mundo**.
+Dos colonias del mismo reptante ancestral parten de Bruma y Junco, separadas por mar. Un nadador ancestral ocupa las aguas de la Costa de Bruma y el **Axial de Nácar** empieza en la isla de Nácar. La flora terrestre y marina suministra alimento. El paso del bajío permite experimentar con la conexión entre Bruma y Junco. El escenario **Archipiélago clásico** está en **Guía de campo → Nuevo mundo**.
 
 Cada criatura ancestral tiene dos cromosomas simulados y diez loci. Sus alelos heredados cambian el tamaño, la silueta, los apéndices, las antenas, la pigmentación y el patrón del lomo. También cambian cuánto explora, qué tan lejos busca alimento y si alterna entre pastoreo y caza. Las condiciones de cada zona favorecen unas combinaciones hereditarias sobre otras.
 
 Para tener crías, dos individuos deben acercarse y cumplir los requisitos de sexo, madurez y energía. La similitud genética favorece la fecundación y una distancia genética de 22 % impide cruzarse. La distancia compara los alelos de ambos cromosomas y da más peso a la señal y al ritmo de cortejo. Un linaje recibe nombre de especie cuando mantiene durante al menos 24 días un grupo de cinco o más individuos, con adultos de ambos sexos y un representante de tercera generación o posterior, sin cruces genéticamente posibles que lo conecten al grupo de origen. Las especies se registran en **Poblaciones** y **Bitácora**. En **Genoma** puedes comparar cualquier criatura viva del escenario, un progenitor directo o los ejemplares conservados en el registro.
 
 La semilla, los cambios de entorno, la tasa de mutaciones y el movimiento influyen en el momento de la separación. La simulación puede mostrar extinción o mantener grupos compatibles. Los valores son reglas de juego sobre genomas abstractos.
+
+### Anatomía del Axial de Nácar
+
+El Axial mide unos 10 cm de hocico a cola en la edad adulta. Su torso central sostiene la columna y las costillas. De él salen la cabeza, la cola y las extremidades articuladas. Además de los diez loci de las otras criaturas de Orígenes, tiene seis loci que modelan la segmentación, las costillas, la proyección axial, la forma de las articulaciones, el grosor de los huesos y la proporción entre los segmentos de las extremidades. Los alelos se recombinan durante el cruce. Cada alelo de esos seis loci tiene de partida un 4,5 % de probabilidad de mutar, frente al 10 % general de Orígenes.
+
+Abre **Poblaciones → Especies y linajes → Axial de Nácar** y elige **Explorar anatomía** en el inspector. Puedes girar el modelo, alternar entre cuerpo, rayos X y esqueleto, y consultar la medida y los genes asociados a cada hueso. Cuando el ejemplar tenga familiares registrados, puedes comparar dos individuos a la misma escala y con el mismo ángulo.
 
 ## Cadenas tróficas del escenario clásico
 
@@ -51,7 +57,7 @@ La compilación genera un sitio estático en `dist/` con rutas relativas, apto p
 | --- | --- |
 | Tiempo | Paso por día, salto de estación, pausa y velocidades de 1×, 5× y 20×. La barra espaciadora alterna reproducción y pausa. |
 | Ambiente | Lluvia y temperatura por zona terrestre, temperatura del agua, estaciones y un paso para la fauna terrestre entre Bruma y Junco. |
-| Herencia | Un par de cromosomas simulados. Orígenes usa diez loci para las criaturas ancestrales. La flora y la fauna clásica usan cuatro. Hay mutación en la descendencia y recombinación en los animales. |
+| Herencia | Un par de cromosomas simulados. Orígenes usa diez loci para las criaturas ancestrales y dieciséis para el Axial. La flora y la fauna clásica usan cuatro. Hay mutación en la descendencia y recombinación en los animales. |
 | Flora y química | Crecimiento, biomasa y reproducción. Las mordidas del herbívoro inducen una defensa en el brezo. La dosis que acumula el animal afecta su digestión y depende de su tolerancia heredada. |
 | Observación | Globo 3D con ventanas flotantes, inspector de organismos, historial por especie y zona, bitácora y comparación entre una referencia y un experimento. Las gráficas guardan los últimos 360 días de simulación y la bitácora conserva tus intervenciones durante toda la partida. |
 

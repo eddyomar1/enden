@@ -1,4 +1,4 @@
-import { ArrowDownRight, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
+import { ArrowDownRight, Bone, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
@@ -8,6 +8,7 @@ import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
 import { depthAt, zones } from '../simulation/terrain.ts'
 import { Portrait } from './Portrait.tsx'
+import { hasAnatomy } from '../simulation/anatomy.ts'
 
 type Props = {
   world: World
@@ -16,6 +17,7 @@ type Props = {
   onFocus: (entity: Entity) => void
   onFollow: (entity: Entity) => void
   onClose: () => void
+  onAnatomy: () => void
   following: boolean
   onEdit: (id: number, strand: 0 | 1, locus: number, value: number) => void
 }
@@ -73,7 +75,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' ? 'Sexual' : 'Asexual'}</dd></div>
         {entity.kind === 'flora' && boost && (
           <>
-            <div><dt>Fauna facilitadora</dt><dd>{world.scenario === 'evolution' ? (marine ? 'Nadadores' : 'Reptantes') : species[species[entity.species].facilitator].name}</dd></div>
+            <div><dt>Fauna facilitadora</dt><dd>{world.scenario === 'evolution' ? (marine ? 'Nadadores' : 'Reptantes y axiales') : species[species[entity.species].facilitator].name}</dd></div>
             <div><dt>Impulso reproductivo</dt><dd>{boost.days > 0
               ? `×${boost.multiplier} · ${boost.days} ${boost.days === 1 ? 'día' : 'días'}` : 'Inactivo'}</dd></div>
           </>
@@ -192,7 +194,7 @@ function GeneticComparison({ world, animal }: { world: World; animal: Animal }) 
       </label>
       {other?.kind === 'fauna' && (
         <>
-          <Portrait entity={other} />
+          <Portrait entity={other} lengthM={individualSize(world, other).lengthM} />
           {distance === null ? <p className="field-hint">Estos organismos pertenecen a modelos ancestrales distintos.</p> : (
             <>
               <dl className="quick-facts">
@@ -283,7 +285,7 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
   )
 }
 
-export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClose, following, onEdit }: Props) {
+export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClose, onAnatomy, following, onEdit }: Props) {
   const [tab, setTab] = useState<'Rasgos' | 'Genoma' | 'Linaje'>('Rasgos')
   const entity = selected === null ? undefined : world.entities[selected]
   const bySpecies = useMemo(() => world.active.filter((id) => world.entities[id].species === entity?.species), [world.active, world.entities, entity?.species])
@@ -308,7 +310,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
       {entity ? (
         <>
           <div className={'specimen-visual ' + species[entity.species].habitat}>
-            <Portrait entity={entity} />
+            <Portrait entity={entity} lengthM={individualSize(world, entity).lengthM} />
             <span className="specimen-id">{entityLabel(entity)}</span>
             <span className={entity.died === null ? 'specimen-status alive' : 'specimen-status'}><i />{entity.died === null ? 'Con vida' : 'Sin vida'}</span>
           </div>
@@ -319,6 +321,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
             </div>
             <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
           </div>
+          {hasAnatomy(entity) && <button className="button secondary anatomy-open" onClick={onAnatomy}><Bone size={16} /> Explorar anatomía</button>}
           <div className="inspector-tabs" aria-label="Detalles del organismo">
             {(['Rasgos', 'Genoma', 'Linaje'] as const).map((title) => (
               <button key={title} className={tab === title ? 'active' : ''} aria-pressed={tab === title} onClick={() => setTab(title)}>{title}</button>

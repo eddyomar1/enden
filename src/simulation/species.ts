@@ -1,6 +1,6 @@
 import type { Habitat } from './terrain.ts'
 
-export type BasalId = 'crawler' | 'swimmer'
+export type BasalId = 'crawler' | 'swimmer' | 'axial'
 export type Scenario = 'evolution' | 'classic'
 export type FaunaId = BasalId | 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
 export type FloraId = 'heather' | 'fern' | 'eelgrass' | 'kelp' | 'seaflower'
@@ -84,8 +84,20 @@ const basalGenes = {
   ],
 }
 
+const axialGenes = {
+  genes: [...basalGenes.genes, 'Segmentación del torso', 'Caja torácica', 'Proyección axial', 'Ángulo articular', 'Grosor óseo', 'Proporción distal'],
+  descriptions: [...basalGenes.descriptions,
+    'Modifica cuántas vértebras sostienen el torso.',
+    'Modifica el número de pares de costillas, su curvatura y el ancho del pecho.',
+    'Distribuye el largo del cuerpo entre el torso, el cuello y la cola.',
+    'Modifica la abertura y la flexión de las extremidades.',
+    'Modifica el grosor de los huesos del esqueleto.',
+    'Modifica la proporción entre el hueso proximal y el distal de cada extremidad.',
+  ],
+}
+
 export function isBasal(id: SpeciesId): id is BasalId {
-  return id === 'crawler' || id === 'swimmer'
+  return id === 'crawler' || id === 'swimmer' || id === 'axial'
 }
 
 export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
@@ -100,6 +112,13 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
     movement: { kmPerHour: 0.55, hoursPerDay: 3 }, diet: { mode: 'herbivore', preferred: 'eelgrass', bite: 0.045, nutrition: 195 },
     breedingInterval: 12, fertility: 0.53, baseline: [0.38, 0.34, 0.48, 0.37, 0.43, 0.48, 0.32, 0.42, 0.50, 0.50], observedGene: 6,
     ...basalGenes,
+  },
+  axial: {
+    name: 'Axial de Nácar', kind: 'fauna', habitat: 'land', color: '#f0b390', maturity: 12, lifespan: 86,
+    movement: { kmPerHour: 0.62, hoursPerDay: 2.2 }, diet: { mode: 'herbivore', preferred: 'fern', bite: 0.047, nutrition: 179 },
+    breedingInterval: 12, fertility: 0.54, observedGene: 11,
+    baseline: [0.37, 0.50, 0.50, 0.40, 0.48, 0.20, 0.33, 0.40, 0.66, 0.40, 0.44, 0.48, 0.46, 0.50, 0.47, 0.49],
+    ...axialGenes,
   },
   deer: {
     name: 'Ciervo de bruma', kind: 'fauna', habitat: 'land', color: '#d6ed91', maturity: 25, lifespan: 150,

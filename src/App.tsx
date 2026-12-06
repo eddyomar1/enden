@@ -8,17 +8,20 @@ import { Inspector } from './components/Inspector.tsx'
 import { Populations } from './components/Population.tsx'
 import { Journal } from './components/Journal.tsx'
 import { Environment, Experiment, Guide, Modal, Restart } from './components/Dialogs.tsx'
+import { AnatomyViewer } from './components/Anatomy.tsx'
 import { fitCamera } from './components/atlas.ts'
 import { seasonOf } from './simulation/world.ts'
 import type { Entity, World } from './simulation/world.ts'
 import type { Scenario, SpeciesId } from './simulation/species.ts'
 import { applyUpdate } from './simulation/lab.ts'
 import type { Action, LabUpdate } from './simulation/lab.ts'
+import { hasAnatomy } from './simulation/anatomy.ts'
 
-type Dialog = 'populations' | 'journal' | 'environment' | 'experiment' | 'guide' | 'reset'
+type Dialog = 'populations' | 'journal' | 'environment' | 'experiment' | 'guide' | 'reset' | 'anatomy'
 const dialogTitles: Record<Dialog, string> = {
   populations: 'Poblaciones', journal: 'Bitácora', environment: 'Entorno del planeta',
   experiment: 'Comparar futuros', guide: 'Guía de campo', reset: 'Nuevo mundo',
+  anatomy: 'Anatomía del organismo',
 }
 
 function initialSelection(world: World) {
@@ -186,6 +189,7 @@ export default function App() {
           <div className="floating-inspector">
             <Inspector world={world} selected={selected} onSelect={(id) => inspect(id)} onFocus={focus}
               onClose={() => { setInspectorOpen(false); setFollowing(false) }} following={following}
+              onAnatomy={() => { setRunning(false); setDialog('anatomy') }}
               onFollow={(entity) => { focus(entity); setFollowing((value) => !value) }}
               onEdit={(id, strand, locus, value) => dispatch({ type: 'allele', id, strand, locus, value })} />
           </div>
@@ -196,7 +200,7 @@ export default function App() {
         </div>
       </main>
 
-      {dialog && <Modal title={dialogTitles[dialog]} wide={dialog === 'populations' || dialog === 'journal'} onClose={() => setDialog(null)}>
+      {dialog && <Modal title={dialogTitles[dialog]} wide={dialog === 'populations' || dialog === 'journal' || dialog === 'anatomy'} onClose={() => setDialog(null)}>
         {dialog === 'populations' && <Populations world={world} selectedSpecies={selectedSpecies} notice={notice} inspect={(id) => inspect(id, true)}
           onSpecies={setSelectedSpecies} introduce={(id, zone, count) => dispatch({ type: 'introduce', species: id, zone, count })} />}
         {dialog === 'journal' && <Journal world={world} inspect={(id) => inspect(id, true)} />}
@@ -207,6 +211,7 @@ export default function App() {
           onAdvance={() => advance(10)} onEnvironment={() => setDialog('environment')} />}
         {dialog === 'guide' && <Guide reset={() => setDialog('reset')} />}
         {dialog === 'reset' && <Restart seed={world.seed} scenario={world.scenario} onReset={reset} />}
+        {dialog === 'anatomy' && target && hasAnatomy(target) && <AnatomyViewer key={target.id} world={world} animal={target} />}
       </Modal>}
     </div>
   )

@@ -9,6 +9,7 @@ import type { Entity, World } from './world.ts'
 export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> = {
   crawler: { massKg: 0.075, lengthM: 0.13 },
   swimmer: { massKg: 0.039, lengthM: 0.10 },
+  axial: { massKg: 0.024, lengthM: 0.10 },
   deer: { massKg: 58, lengthM: 1.45 },
   hare: { massKg: 3.2, lengthM: 0.55 },
   fox: { massKg: 6.8, lengthM: 0.72 },
