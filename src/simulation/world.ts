@@ -12,7 +12,7 @@ import type { BlobBody, BodyChange, BodyPerformance } from './blobBody.ts'
 import { sexualBlobMutationMultiplier } from './blob.ts'
 import { advanceBites, biteMobility, isBite, seedBites, advanceBits } from './bite.ts'
 import type { Bite, BiteState } from './bite.ts'
-import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
+import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, primordialTerrainHeight, SHORELINE, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
 export const DEFAULT_SEED = 42061
@@ -975,6 +975,16 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
     heading = retreat
     travel = inTerritory(away) ? budget : 0
     point = travel ? away : blob
+  }
+  // Stop at the last water sample so a swim cannot cross an island.
+  const steps = Math.ceil(travel / 0.2)
+  for (let step = 1; step <= steps; step++) {
+    const sample = destinationAt(blob, heading, travel * step / steps, PRIMORDIAL_RADIUS_KM)
+    if (primordialTerrainHeight(sample.x, sample.y) <= SHORELINE) continue
+    travel *= (step - 1) / steps
+    point = travel ? destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM) : blob
+    heading += Math.PI / 2
+    break
   }
   blob.heading = heading
   blob.x = point.x

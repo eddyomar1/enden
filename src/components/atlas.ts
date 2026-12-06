@@ -4,7 +4,7 @@ import { destinationAt } from '../simulation/geography.ts'
 import { nutrientZoneColor, nutrientZoneRadius, nutrientZoneStrength } from '../simulation/nutrients.ts'
 import { elements, patchRadiusKm, patchStrength, primordialPatches } from '../simulation/blob.ts'
 import {
-  crossing, crossingY, foundingRegion, longitudeDelta, PRIMORDIAL_RADIUS_KM, soupRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
+  crossing, crossingY, foundingRegion, longitudeDelta, PRIMORDIAL_RADIUS_KM, primordialTerrainHeight, SHORELINE, soupRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
 } from '../simulation/terrain.ts'
 import type { Point } from '../simulation/terrain.ts'
 
@@ -183,9 +183,13 @@ function getPrimordialAtlas() {
       const mottling = (texture(x, y) - 0.5) * 0.06
       const shelf = Math.pow(Math.max(0, 0.46 + bank + ridges + mottling), 1.25)
       const i = (y * WORLD_WIDTH + x) * 4
-      pixels.data[i] = 12 + shelf * 36
-      pixels.data[i + 1] = 28 + shelf * 77
-      pixels.data[i + 2] = 43 + shelf * 75
+      const height = primordialTerrainHeight(x, y)
+      const land = height > SHORELINE
+      const coast = land && height < SHORELINE + 0.075
+      const relief = height * 35 + mottling * 160
+      pixels.data[i] = coast ? 154 : land ? 61 + relief : 12 + shelf * 36
+      pixels.data[i + 1] = coast ? 139 : land ? 92 + relief : 28 + shelf * 77
+      pixels.data[i + 2] = coast ? 95 : land ? 59 + relief : 43 + shelf * 75
       pixels.data[i + 3] = 255
     }
   }

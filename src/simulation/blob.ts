@@ -54,7 +54,7 @@ export function isOpenBlobAllele(species: string, locus: number) {
   return species === 'blob' && (locus === 0 || locus === 1 || locus === 4)
 }
 
-export function blobTraits({ genome: [a, b], body = ancestralBlobBody, bodyPerformance }: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance'>) {
+export function blobTraits({ genome: [a, b], body = ancestralBlobBody, bodyPerformance, generation }: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance' | 'generation'>) {
   const widthGene = a[0] / 2 + b[0] / 2
   const tailGene = a[1] / 2 + b[1] / 2
   const scale = Math.max(1, widthGene, tailGene)
@@ -72,7 +72,7 @@ export function blobTraits({ genome: [a, b], body = ancestralBlobBody, bodyPerfo
     capacity: (80 + 40 * torso) * (1 + 0.4 * widthGrowth),
     lengthGrowth: 1 + 0.35 * widthGrowth + 0.45 * tailGrowth,
     thicknessGrowth: 1 + 0.65 * widthGrowth,
-    energyPerKm: 2 * (1 - 0.30 * tail) * performance.energy,
+    energyPerKm: generation === 1 ? 0.5 : 2 * (1 - 0.30 * tail) * performance.energy,
     swimFactor: performance.speed,
     bodyMassFactor: performance.mass,
     muscle,

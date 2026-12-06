@@ -2,7 +2,7 @@ import { FlaskConical, Layers, Minus, Plus, RotateCw, Ruler, Scan, Waves } from 
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, KeyboardEvent } from 'react'
 import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
-import { clamp, foundingRegion, longitudeDelta, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, soupRegion, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
+import { clamp, foundingRegion, longitudeDelta, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, primordialIslands, soupRegion, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
 import type { Habitat, Point } from '../simulation/terrain.ts'
 import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
 import { phenotype } from '../simulation/evolution.ts'
@@ -287,7 +287,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
         const zoneLabels = primordial && currentCamera.current.scale >= 3
           ? data.world.nutrients.zones.filter((zone) => nutrientZoneRadius(zone, data.world.day) >= 1)
             .map((zone) => ({ ...zone, name: 'NUTRIENTES ' + zone.id })) : []
-        for (const label of [...visibleLabels, ...zoneLabels]) {
+        for (const label of [...visibleLabels, ...zoneLabels, ...(primordial ? primordialIslands : [])]) {
           const screen = project(view, label)
           if (!screen) continue
           const y = screen.y - (primordial ? 24 : 0)
@@ -452,6 +452,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
         <select value="" onChange={(event) => {
           if (primordial) {
             const patch = primordialPatches.find((item) => item.label === event.target.value)
+              ?? primordialIslands.find((island) => island.name === event.target.value)
               ?? world.nutrients.zones.find((zone) => `nutrientes-${zone.id}` === event.target.value)
             if (patch) onCamera({ center: patch, scale: 8 })
             return
@@ -464,6 +465,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
           if (zone) onCamera({ center: { x: zone.x, y: zone.y }, scale: 5 })
         }}>
           <option value="" disabled>Ir a una región</option>
+          {primordial && primordialIslands.map(({ name }) => <option key={name} value={name}>{name}</option>)}
           {primordial && world.nutrients.zones.map((zone) => <option key={zone.id} value={`nutrientes-${zone.id}`}>Zona de nutrientes {zone.id}</option>)}
           {primordial ? primordialPatches.filter((patch) => patch.label && (patch.element === 'soup' || patchStrength(patch, world.day) > 0))
             .map((patch) => <option key={patch.label} value={patch.label}>{patch.label}</option>) : <>

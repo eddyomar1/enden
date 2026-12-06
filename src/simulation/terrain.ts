@@ -35,6 +35,16 @@ const bruma = island(352, 264, 257, 187, -0.29, 0.8)
 const junco = island(zones.island.x, zones.island.y, 132, 107, 0.31, 3.3)
 const nacre = island(zones.nacre.x, zones.nacre.y, 131, 59, -0.23, 1.9)
 
+export const primordialIslands = [
+  { ...island(70, 350, 35, 33, -0.3, 0.8), name: 'Isla de Basalto' },
+  { ...island(580, 85, 43, 29, 0.4, 3.3), name: 'Isla Boreal' },
+  { ...island(915, 210, 37, 43, -0.2, 1.9), name: 'Isla del Arrecife' },
+]
+
+export function primordialTerrainHeight(x: number, y: number) {
+  return Math.max(...primordialIslands.map((shape) => islandHeight(x, y, shape))) + roughnessAt(x, y)
+}
+
 function islandHeight(x: number, y: number, shape: ReturnType<typeof island>) {
   const dx = x - shape.x
   const dy = y - shape.y
