@@ -5,7 +5,7 @@ import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../sim
 import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, isBlob, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
 import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
 import { isGuardingGestation } from '../simulation/world.ts'
-import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
+import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, isOpenBlobAllele, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
 import { attachmentDays, biteTraits, feedingDays, isBite } from '../simulation/bite.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
@@ -248,8 +248,10 @@ function AlleleEditor({ entity, locus, save }: { entity: Entity; locus: number; 
           setDraft(entity.genome[next][locus])
         }}><option value="0">A</option><option value="1">B</option></select>
       </label>
-      <label className="field"><span>Valor del alelo · {percent(draft)}</span>
-        <input type="range" min="0" max="1" step="0.01" value={draft} onChange={(event) => setDraft(Number(event.target.value))} />
+      <label className="field"><span>Valor del alelo{Number.isFinite(draft) ? ` · ${percent(draft)}` : ''}</span>
+        {isOpenBlobAllele(entity.species, locus)
+          ? <input type="number" min="0" step="any" required value={Number.isNaN(draft) ? '' : draft} onChange={(event) => setDraft(event.target.valueAsNumber)} />
+          : <input type="range" min="0" max="1" step="0.01" value={draft} onChange={(event) => setDraft(Number(event.target.value))} />}
       </label>
       <button type="submit" className="quiet-button" disabled={entity.genome[strand][locus] === draft}>Aplicar alelo</button>
     </form>

@@ -3,7 +3,7 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, isOpenBlobAllele, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
 import { sexualBlobMutationMultiplier } from './blob.ts'
 import { advanceBites, biteMobility, isBite, seedBites, advanceBits } from './bite.ts'
@@ -132,7 +132,7 @@ export function displayName(world: World, entity: Entity) {
 }
 
 export function gene(entity: Birth, position: number) {
-  return (entity.genome[0][position] + entity.genome[1][position]) / 2
+  return entity.genome[0][position] / 2 + entity.genome[1][position] / 2
 }
 
 export function ageOf(world: World, entity: Entity) {
@@ -208,14 +208,15 @@ export function founderGenome(world: World, id: SpeciesId): Birth {
   return { genome: [strand(), strand()], mutations: [[], []], parents: null, generation: 1 }
 }
 
-function mutateChromosome(world: World, chromosome: Chromosome, rate = world.mutationRate): [Chromosome, number[]] {
+function mutateChromosome(world: World, chromosome: Chromosome, speciesId: SpeciesId, rate = world.mutationRate): [Chromosome, number[]] {
   const mutations: number[] = []
   const genes = chromosome.map((allele, index) => {
     const skeletal = index >= 10
     if (random(world) >= rate * (skeletal ? skeletalMutationFactor : 1)) return allele
     mutations.push(index)
     const variation = skeletal ? 0.16 : index >= 8 ? 0.18 : chromosome.length > 4 ? 0.32 : 0.24
-    return clamp(allele + between(world, -variation, variation), 0, 1)
+    const mutated = allele + between(world, -variation, variation)
+    return isOpenBlobAllele(speciesId, index) ? Math.max(0, mutated) : clamp(mutated, 0, 1)
   })
   return [genes, mutations]
 }
@@ -227,7 +228,7 @@ function gamete(world: World, parent: Animal) {
   const chromosome = parent.genome[origin].map((allele, index) =>
     index < crossover ? allele : parent.genome[1 - origin][index])
   const rate = parent.species === 'blob' ? Math.min(1, world.mutationRate * sexualBlobMutationMultiplier) : world.mutationRate
-  return mutateChromosome(world, chromosome, rate)
+  return mutateChromosome(world, chromosome, parent.species, rate)
 }
 
 export function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
@@ -242,8 +243,8 @@ export function inheritFromPair(world: World, mother: Animal, father: Animal): B
 }
 
 export function inheritFromSingle(world: World, parent: Entity): Birth {
-  const [firstStrand, firstMutations] = mutateChromosome(world, parent.genome[0])
-  const [secondStrand, secondMutations] = mutateChromosome(world, parent.genome[1])
+  const [firstStrand, firstMutations] = mutateChromosome(world, parent.genome[0], parent.species)
+  const [secondStrand, secondMutations] = mutateChromosome(world, parent.genome[1], parent.species)
   return {
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
@@ -1063,7 +1064,7 @@ function advancePrimordial(world: World) {
   }
   for (const blob of blobs) {
     if (blob.energy <= 0) die(world, blob, blob.lastEncounter?.day === world.day && blob.lastEncounter.damage > 0 ? 'un choque con otro Blob' : 'agotamiento')
-    else if (ageOf(world, blob) > species.blob.lifespan + gene(blob, 0) * 26) die(world, blob, 'vejez')
+    else if (ageOf(world, blob) > species.blob.lifespan + Math.min(1, gene(blob, 0)) * 26) die(world, blob, 'vejez')
   }
   advanceBites(world, bites, blobs)
   reproduceBlobs(world, blobs)
@@ -1187,7 +1188,7 @@ export function setAllele(world: World, id: number, strand: 0 | 1, locus: number
   const entity = world.entities[id]
   if (!entity || entity.died !== null || !Number.isInteger(locus) || locus < 0 || locus >= entity.genome[strand].length) return world
   if (!Number.isFinite(value)) return world
-  const bounded = clamp(value, 0, 1)
+  const bounded = isOpenBlobAllele(entity.species, locus) ? Math.max(0, value) : clamp(value, 0, 1)
   if (entity.genome[strand][locus] === bounded) return world
   const genome: Pair = [...entity.genome]
   genome[strand] = [...genome[strand]]

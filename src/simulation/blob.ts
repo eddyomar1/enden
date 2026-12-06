@@ -45,16 +45,26 @@ export type Physiology = { seed: number; tolerances: Partial<Record<ElementId, T
 export type Corpse = { id: number; expires: number; eaters: number[]; reservedBy?: number }
 export type BlobEncounter = { other: number; day: number; compatibility: number; damage: number; attackReceived: number; attackDealt: number }
 
+export function isOpenBlobAllele(species: string, locus: number) {
+  return species === 'blob' && (locus === 0 || locus === 1 || locus === 4)
+}
+
 export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
-  const widthGene = (a[0] + b[0]) / 2
-  const tailGene = (a[1] + b[1]) / 2
-  const tail = (1 + tailGene - widthGene) / 2
+  const widthGene = a[0] / 2 + b[0] / 2
+  const tailGene = a[1] / 2 + b[1] / 2
+  const scale = Math.max(1, widthGene, tailGene)
+  const tail = (1 + tailGene / scale - widthGene / scale) / 2
   const torso = 1 - tail
-  const muscle = ((a[4] ?? 0) + (b[4] ?? 0)) / 2
+  const rawMuscle = (a[4] ?? 0) / 2 + (b[4] ?? 0) / 2
+  const muscle = Math.min(1, rawMuscle)
+  const widthGrowth = Math.log(Math.max(1, widthGene))
+  const tailGrowth = Math.log(Math.max(1, tailGene))
   return {
     torso,
     tail,
-    capacity: 80 + 40 * torso,
+    capacity: (80 + 40 * torso) * (1 + 0.4 * widthGrowth),
+    lengthGrowth: 1 + 0.35 * widthGrowth + 0.45 * tailGrowth,
+    thicknessGrowth: 1 + 0.65 * widthGrowth,
     energyPerKm: 2 * (1 - 0.30 * tail),
     muscle,
     attackChance: 0.08 * muscle ** 2,
@@ -64,8 +74,8 @@ export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
     biteCounterChance: 0.25 * muscle,
     biteCounterDamage: 12 * muscle,
     biteEscapeChance: 1 - (1 - 0.30 * muscle) * (1 - 0.35 * tail),
-    sizeBonus: 0.0025 * muscle,
-    maintenance: 3.1 + 1.35 * torso + 0.60 * muscle,
+    sizeBonus: 0.0025 * (muscle + Math.log(Math.max(1, rawMuscle))),
+    maintenance: 3.1 + 1.35 * torso + 0.60 * muscle + 0.8 * widthGrowth,
   }
 }
 
@@ -128,8 +138,9 @@ export function blobCompatibility(first: BlobAnimal, second: BlobAnimal) {
   const [c, d] = second.genome
   let distance = 0
   for (let locus = 0; locus < a.length; locus++) {
-    const aligned = Math.abs(a[locus] - c[locus]) + Math.abs(b[locus] - d[locus])
-    const swapped = Math.abs(a[locus] - d[locus]) + Math.abs(b[locus] - c[locus])
+    const scale = Math.max(1, a[locus], b[locus], c[locus], d[locus])
+    const aligned = Math.abs(a[locus] - c[locus]) / scale + Math.abs(b[locus] - d[locus]) / scale
+    const swapped = Math.abs(a[locus] - d[locus]) / scale + Math.abs(b[locus] - c[locus]) / scale
     distance += Math.min(aligned, swapped)
   }
   const similarity = (1 - distance / (2 * a.length)) * 100
@@ -138,7 +149,7 @@ export function blobCompatibility(first: BlobAnimal, second: BlobAnimal) {
 
 function robustness(blob: BlobAnimal) {
   const [a, b] = blob.genome
-  const traits = a.reduce((sum, allele, locus) => sum + allele + b[locus], 0) * 100 / (2 * a.length)
+  const traits = a.reduce((sum, allele, locus) => sum + Math.min(1, allele) + Math.min(1, b[locus]), 0) * 100 / (2 * a.length)
   const ids = Object.keys(elements) as ElementId[]
   const tolerances = ids.reduce((sum, id) => sum + (blob.physiology.tolerances[id]?.value ?? 0), 0) / ids.length
   return (traits + tolerances) / 2

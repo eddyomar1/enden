@@ -113,7 +113,7 @@ export function AnatomyViewer({ world, animal }: { world: World; animal: Anatomi
   }, [animal.id, animal.parents, world.entities])
   const relative = relatives.find((entry) => entry.animal.id === Number(comparison))
   const other = relative && buildAnatomy(relative.animal, individualSize(world, relative.animal).lengthM * 100, pose)
-  const reference = Math.max(primary.length, other?.length ?? 0)
+  const reference = Math.max(primary.length, primary.torsoWidth, other?.length ?? 0, other?.torsoWidth ?? 0)
   const parts = (model: Anatomy) => [...model.bones, ...(model.connectors ?? [])]
   const primaryParts = parts(primary)
   const otherParts = other ? parts(other) : []

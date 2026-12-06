@@ -36,11 +36,11 @@ export function boneLength({ points }: Bone) {
 }
 
 function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy {
-  const { torso, tail } = blobTraits(animal)
+  const { torso, tail, thicknessGrowth } = blobTraits(animal)
   const angle = pose * (0.28 + gene(animal, 3) * 0.82)
   const tailLength = length * (0.27 + tail * 0.22)
   const hinge = -length / 2 + tailLength
-  const width = length * (0.17 + torso * 0.15)
+  const width = length * (0.17 + torso * 0.15) * thicknessGrowth
   const height = width * 0.67
   const radius = length * (0.018 + torso * 0.018)
   const tailPoint = (t: number, z = 0) => point(hinge - tailLength * t * Math.cos(angle), tailLength * t * Math.sin(angle), z)

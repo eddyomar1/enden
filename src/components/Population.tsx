@@ -56,7 +56,9 @@ function HistoryChart({ samples, zone, metric, focus, day, scenario }: {
     const peers = scenarioSpecies[scenario].filter((id) => species[id].habitat === species[focus].habitat)
     const max = metric === 'count'
       ? Math.max(20, Math.ceil(Math.max(...samples.flatMap((sample) => peers.map((id) => seriesAt(sample, zone)[id].count))) / 20) * 20)
-      : 1
+      : metric === 'trait'
+        ? Math.max(1, Math.ceil(Math.max(...samples.flatMap((sample) => peers.map((id) => seriesAt(sample, zone)[id].trait)))))
+        : 1
     const x = (reading: number) => left + (reading - oldest) / Math.max(1, newest - oldest) * (right - left)
     const y = (reading: number) => bottom - reading / max * (bottom - top)
     ctx.font = '11px "DM Sans Variable", sans-serif'

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   advanceWorld, compoundOf, createWorld as createScenario, introduce, mobility, offspringDispersalKm, plantReproductionBoost,
-  setAllele, setClimate, setCrossing,
+  inheritFromSingle, setAllele, setClimate, setCrossing,
 } from '../.test-build/world.js'
 import { classicSpecies, species, speciesIds } from '../.test-build/species.js'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype, reproductiveGroups } from '../.test-build/evolution.js'
@@ -528,4 +528,30 @@ test('comer aporta 20 de energía, aplica la tolerancia y agota el cadáver tras
   assert.equal(final.corpses[dead.id], undefined)
   assert.equal(others.filter((blob) => final.entities[blob.id].physiology.tolerances.corpse.days === 1).length, 4)
   assert(others.every((blob) => final.entities[blob.id].physiology.tolerances.corpse.lastDamage === 0))
+})
+
+test('los rasgos anatómicos del Blob superan el 100 % por edición y herencia', () => {
+  const { world } = createLab()
+  const id = world.active[0]
+  const base = world.entities[id]
+  const editPair = (state, locus, value) => setAllele(setAllele(state, id, 0, locus, value), id, 1, locus, value)
+  const longWorld = editPair(world, 1, 2)
+  const thickWorld = editPair(world, 0, 2)
+  const shape = (state) => {
+    const blob = state.entities[id]
+    const size = individualSize(state, blob)
+    return { size, model: buildAnatomy(blob, size.lengthM * 100) }
+  }
+  const initial = shape(world)
+  const longer = shape(longWorld)
+  const thicker = shape(thickWorld)
+  assert(longer.model.length - longer.model.torsoLength > initial.model.length - initial.model.torsoLength)
+  assert(thicker.model.torsoWidth > initial.model.torsoWidth)
+  assert(thicker.size.massKg > initial.size.massKg)
+  assert.equal(inheritFromSingle({ ...longWorld, mutationRate: 0 }, longWorld.entities[id]).genome[0][1], 2)
+  const threshold = editPair(world, 1, 1)
+  const births = Array.from({ length: 64 }, (_, rng) =>
+    inheritFromSingle({ ...threshold, rng, mutationRate: 1 }, threshold.entities[id]))
+  assert(births.some(({ genome }) => genome.some((strand) => strand[1] > 1)))
+  assert.equal(setAllele(world, base.id, 0, 2, 2).entities[id].genome[0][2], 1)
 })

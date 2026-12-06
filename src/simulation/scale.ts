@@ -44,8 +44,9 @@ export function individualSize(world: World, entity: Entity) {
   }
   const traits = isBlob(entity) ? blobTraits(entity) : null
   const massFactor = growth * (0.8 + (traits?.torso ?? gene(entity, 0)) * 0.4)
-  const muscleGrowth = 1 + (traits?.sizeBonus ?? 0)
-  return { massKg: adult.massKg * massFactor * muscleGrowth ** 3, lengthM: adult.lengthM * Math.cbrt(massFactor) * muscleGrowth }
+  const lengthGrowth = (1 + (traits?.sizeBonus ?? 0)) * (traits?.lengthGrowth ?? 1)
+  const thicknessGrowth = traits?.thicknessGrowth ?? 1
+  return { massKg: adult.massKg * massFactor * lengthGrowth ** 3 * thicknessGrowth ** 2, lengthM: adult.lengthM * Math.cbrt(massFactor) * lengthGrowth }
 }
 
 const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })

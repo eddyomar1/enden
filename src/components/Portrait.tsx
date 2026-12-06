@@ -260,7 +260,8 @@ export function Portrait({ entity, lengthM }: { entity: Entity; lengthM?: number
     }
     if (hasAnatomy(entity)) {
       const model = buildAnatomy(entity, (lengthM ?? 0.1) * 100, entity.species === 'blob' ? 0.25 : 0)
-      renderAnatomy(ctx, model, { width: 320, height: 151, reference: entity.species === 'blob' ? 8 : 12, camera: defaultAnatomyCamera, layer: 'body' })
+      const reference = entity.species === 'blob' ? Math.max(8, model.length, model.torsoWidth) : 12
+      renderAnatomy(ctx, model, { width: 320, height: 151, reference, camera: defaultAnatomyCamera, layer: 'body' })
       ctx.restore()
       return
     }

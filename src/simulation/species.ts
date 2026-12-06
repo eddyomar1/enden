@@ -107,11 +107,11 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
     breedingInterval: 18, fertility: 0.38, baseline: [0.48, 0.52, 0.54, 0.50, 0.50], observedGene: 1,
     genes: ['Ancho del torso', 'Largo de la cola', 'Absorción', 'Flexión', 'Fuerza muscular'],
     descriptions: [
-      'Un torso más ancho acorta la cola y aumenta la masa, la reserva de energía y el mantenimiento.',
-      'Una cola más larga deja menos espacio para el torso, aumenta la velocidad y reduce el coste por kilómetro.',
+      'Un torso más ancho crece en largo y grosor, aumenta la reserva de energía y exige más mantenimiento. Puede superar el 100 %.',
+      'Una cola más larga aumenta la velocidad y reduce el coste por kilómetro. Su tamaño puede superar el 100 %.',
       'Cambia cuánta energía obtiene al absorber nutrientes.',
       'Cambia el ángulo del único pivote que mueve la cola.',
-      'Aumenta la fuerza, la agresividad y el mantenimiento. Reduce el daño de los elementos y el radio de exploración. Permite crecer hasta un 0,25 %.',
+      'Aumenta la fuerza, la agresividad y el mantenimiento. Reduce el daño de los elementos y el radio de exploración. La musculatura puede seguir creciendo por encima del 100 %.',
     ],
   },
   bite: {
