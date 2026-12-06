@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advanceWorld, createWorld } from '../.test-build/world.js'
 import { biteTraits, maxClutchSize } from '../.test-build/bite.js'
-import { patchStrength, primordialPatches } from '../.test-build/blob.js'
+import { patchRadiusKm, patchStrength, primordialPatches } from '../.test-build/blob.js'
 import { destinationAt, distanceKm } from '../.test-build/geography.js'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
 
@@ -27,7 +27,7 @@ function founders() {
   }
 }
 
-test('un Bit fundador se convierte en Bite al día 50 y solo las larvas son presa viva', () => {
+test('un Bit fundador se convierte en Bite al día 200 y solo las larvas son presa viva', () => {
   const { world, blob, bit } = founders()
   const larva = { ...bit, x: soupRegion.x, y: soupRegion.y, bite: { stage: 'larva', driftTo: soupRegion } }
   const hunter = { ...blob, x: larva.x, y: larva.y, energy: 45 }
@@ -36,17 +36,17 @@ test('un Bit fundador se convierte en Bite al día 50 y solo las larvas son pres
   assert.equal(firstMeal.entities[blob.id].contact.id, bit.id)
   assert(!firstMeal.corpses[bit.id])
 
-  const day49 = advanceWorld(isolate(world, [larva]), 49)
-  assert.equal(day49.entities[bit.id].bite.stage, 'larva')
-  const day50 = advanceWorld({ ...day49, active: [hunter.id, bit.id], entities: { ...day49.entities, [hunter.id]: { ...hunter, born: 45 } } }, 1)
-  assert.equal(day50.entities[bit.id].bite.stage, 'adult')
-  assert.equal(biteTraits(day50.entities[bit.id]).flightHours, 7)
-  assert.equal(day50.entities[bit.id].died, null)
-  assert.equal(day49.entities[bit.id].bite.stage, 'larva')
+  const day199 = advanceWorld(isolate(world, [larva]), 199)
+  assert.equal(day199.entities[bit.id].bite.stage, 'larva')
+  const day200 = advanceWorld({ ...day199, active: [hunter.id, bit.id], entities: { ...day199.entities, [hunter.id]: { ...hunter, born: 195 } } }, 1)
+  assert.equal(day200.entities[bit.id].bite.stage, 'adult')
+  assert.equal(biteTraits(day200.entities[bit.id]).flightHours, 7)
+  assert.equal(day200.entities[bit.id].died, null)
+  assert.equal(day199.entities[bit.id].bite.stage, 'larva')
 
-  const vulnerable = { ...larva, bite: { ...larva.bite, mortalityProgress: 0.99 } }
-  const loss = advanceWorld(isolate(world, [vulnerable]), 50)
-  assert.equal(loss.entities[bit.id].died, 49)
+  const vulnerable = { ...larva, bite: { ...larva.bite, mortalityProgress: 0.999 } }
+  const loss = advanceWorld(isolate(world, [vulnerable]), 200)
+  assert.equal(loss.entities[bit.id].died, 199)
   assert.equal(loss.entities[bit.id].bite.stage, 'larva')
 })
 
@@ -118,7 +118,7 @@ test('la puesta sexual o asexual tiene entre una y diez larvas a cien kilómetro
       return clutch
     })
     assert(sizes.size > 1)
-    assert(offspring.some((bit) => biteTraits(bit).maturityDays !== 50))
+    assert(offspring.some((bit) => biteTraits(bit).maturityDays !== 200))
     assert(offspring.some((bit) => biteTraits(bit).nestDistanceKm > 100))
     assert(offspring.some((bit) => biteTraits(bit).flightHours !== 7))
   }
@@ -139,9 +139,10 @@ test('el biofilm de cada banco desaparece cien días después del anterior', () 
   assert.deepEqual(banks.map((patch) => patch.endDay), [200, 300, 400, 500, 600, 700, 800])
   const refuges = primordialPatches.filter((patch) => patch.refuge)
   assert.equal(refuges.length, 2)
-  assert(refuges.every((patch) => patchStrength(patch, 1600) > 0))
+  assert(primordialPatches.every((patch) => patchStrength(patch, 1150) === 0))
   for (const bank of banks) {
-    assert.equal(patchStrength(bank, bank.endDay - 1), 1)
+    assert.equal(patchStrength(bank, bank.endDay - 100), 1)
+    assert(patchRadiusKm(bank, bank.endDay - 1) < patchRadiusKm(bank, bank.endDay - 50))
     assert.equal(patchStrength(bank, bank.endDay), 0)
   }
 })

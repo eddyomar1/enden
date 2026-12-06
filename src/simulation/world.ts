@@ -3,9 +3,11 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, isOpenBlobAllele, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
-import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
+import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import type { BlobEncounter, BlobMode, Corpse, ElementId, Patch, Physiology } from './blob.ts'
 import { ancestralBlobBody, blobBodyPerformance, bodyChangeLabels, crossBlobBodies, mutateBlobBody } from './blobBody.ts'
+import { advanceNutrientCycle, createNutrientCycle, nutrientZoneRadius, nutrientZoneStrength, recordDecomposition, spendNutrients } from './nutrients.ts'
+import type { NutrientCycle, NutrientZone } from './nutrients.ts'
 import type { BlobBody, BodyChange, BodyPerformance } from './blobBody.ts'
 import { sexualBlobMutationMultiplier } from './blob.ts'
 import { advanceBites, biteMobility, isBite, seedBites, advanceBits } from './bite.ts'
@@ -100,6 +102,7 @@ export type World = {
   nextEvent: number
   entities: Record<number, Entity>
   corpses: Record<number, Corpse>
+  nutrients: NutrientCycle
   active: number[]
   climate: Record<ZoneId, Climate>
   crossingOpen: boolean
@@ -182,7 +185,7 @@ function between(world: World, min: number, max: number) {
 
 export function mobility(world: World, animal: Animal) {
   if (animal.died !== null) return { kmPerHour: 0, kmPerDay: 0 }
-  if (isBite(animal)) return biteMobility(animal)
+  if (isBite(animal)) return biteMobility(animal, ageOf(world, animal))
   const definition = species[animal.species]
   const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
   const condition = clamp(animal.energy / 65, 0.28, 1)
@@ -412,7 +415,7 @@ function colonyPosition(world: World, zone: 'valley' | 'island' | 'nacre', index
 
 export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution'): World {
   const world: World = {
-    seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {}, corpses: {},
+    seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {}, corpses: {}, nutrients: createNutrientCycle(),
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
     mutationRate: scenario === 'classic' ? 0.035 : 0.10, bodyMutationEnabled: true, nextBodyPart: 1,
     bodyRng: (seed ^ 0x61c88647) >>> 0,
@@ -478,6 +481,7 @@ function copyWorld(world: World): World {
     ...world,
     entities: { ...world.entities },
     corpses: { ...world.corpses },
+    nutrients: { ...world.nutrients },
     lineages: { ...world.lineages },
     active: [...world.active],
     history: [...world.history],
@@ -887,7 +891,7 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
   const meal = expose(blob.physiology, element, world.day, food.damage, traits.resistance)
   blob.physiology = meal.physiology
   const gained = Math.min(food.food, Math.max(0, traits.capacity - blob.energy))
-  blob.energy += gained - meal.damage
+  blob.energy = Math.min(traits.capacity, blob.energy + gained) - meal.damage
   const eaters = [...corpse.eaters, blob.id]
   const depleted = eaters.length >= corpseMeals
   if (depleted) delete world.corpses[body.id]
@@ -909,25 +913,49 @@ function findBit(blob: BlobAnimal, larvae: Bite[], inTerritory: (point: Point) =
   return bit && { bit, separation: closest }
 }
 
-function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bite[], guardedBodies: Entity[], patchAvailability: ReadonlyMap<(typeof primordialPatches)[number], number>, hasNutrients: boolean) {
+type DailyPatch = Patch & { strength: number; nutrientId?: number }
+type NutrientLookup = Map<number, NutrientZone>
+
+function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bite[], guardedBodies: Entity[],
+  patches: DailyPatch[], nutrientLookup: NutrientLookup, hasNutrients: boolean) {
+  const currentPatch = (patch: DailyPatch) => {
+    if (patch.nutrientId === undefined) return patch
+    const zone = nutrientLookup.get(patch.nutrientId)
+    return zone && { ...patch, radiusKm: nutrientZoneRadius(zone, world.day), strength: nutrientZoneStrength(zone, world.day) }
+  }
+  const rationFrom = (patch: DailyPatch) => {
+    const portion = elements[patch.element].food
+    if (patch.nutrientId === undefined) return portion * patch.strength
+    return Math.min(portion, nutrientLookup.get(patch.nutrientId)?.remaining ?? 0)
+  }
   const traits = blobTraits(blob)
   const budget = mobility(world, blob).kmPerDay
   const center = blob.territoryCenter
   const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
-  const hunting = blob.energy < traits.capacity * 0.91 ? findBit(blob, larvae, inTerritory, hasNutrients ? 4.5 : 12) : undefined
-  const scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, hasNutrients ? 2.2 : 5)
-  let target: (typeof primordialPatches)[number] | undefined
+  let hunting = blob.energy < traits.capacity * 0.91 ? findBit(blob, larvae, inTerritory, hasNutrients ? 4.5 : 12) : undefined
+  let scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, hasNutrients ? 2.2 : 5)
+  let target: DailyPatch | undefined
   let best = 0
-  for (const patch of hunting || scavenging ? [] : primordialPatches) {
-    const food = elements[patch.element].food * (patchAvailability.get(patch) ?? 0)
+  const nearbyFood = (hunting?.separation ?? scavenging?.separation ?? Infinity) <= 1.5
+  const pursueAnimal = (hunting || scavenging) && (hasNutrients || nearbyFood)
+  for (const entry of pursueAnimal ? [] : patches) {
+    const patch = currentPatch(entry)
+    if (!patch) continue
+    const food = rationFrom(patch)
     if (food === 0 || !inTerritory(patch)) continue
     const separation = distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM)
     const trip = Math.max(0, separation - patch.radiusKm * 0.80)
-    if (trip > 11 + gene(blob, 3) * 5 + 8 * (1 - traits.muscle)) continue
-    const score = food - trip * 0.55
+    const decayDeposit = patch.nutrientId !== undefined
+    const searchRange = 11 + gene(blob, 3) * 5 + 8 * (1 - traits.muscle)
+    if (trip > searchRange + (decayDeposit ? 10 : 0)) continue
+    const score = food - trip * (decayDeposit ? 0.40 : 0.55)
     if (score > best) { target = patch; best = score }
   }
 
+  if (target && !pursueAnimal) {
+    hunting = undefined
+    scavenging = undefined
+  }
   const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
   const destination = hunting?.bit ?? scavenging?.body ?? (direct ? target : undefined)
   let heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
@@ -957,17 +985,30 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
   blob.energy -= travel * traits.energyPerKm + traits.maintenance + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
 
   const exposures = new Map<ElementId, number>()
-  for (const patch of primordialPatches) {
-    const strength = patchAvailability.get(patch) ?? 0
-    if (strength <= 0 || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
-    exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, strength))
-  }
   let intake = 0
-  for (const [element, strength] of exposures) {
-    blobContact(blob, element, world.day, strength)
-    intake = Math.max(intake, elements[element].food * strength)
+  let source: number | undefined
+  for (const entry of patches) {
+    const patch = currentPatch(entry)
+    if (!patch || patch.strength <= 0 || latitudeSeparationKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm
+      || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
+    exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, patch.strength))
+    const available = rationFrom(patch)
+    if (available > intake) {
+      intake = available
+      source = patch.nutrientId
+    }
   }
-  blob.energy = Math.min(traits.capacity, blob.energy + intake * (0.78 + gene(blob, 2) * 0.52))
+  for (const [element, strength] of exposures) blobContact(blob, element, world.day, strength)
+  const absorption = 0.78 + gene(blob, 2) * 0.52
+  const gained = Math.max(0, Math.min(traits.capacity - blob.energy, intake * absorption))
+  blob.energy = Math.min(traits.capacity, blob.energy + gained)
+  if (source !== undefined && gained > 0) {
+    const updated = spendNutrients(world.nutrients, source, gained / absorption)
+    if (updated === null) {
+      nutrientLookup.delete(source)
+      log(world, 'ambiente', `Se agotó la zona de nutrientes ${source}.`)
+    } else if (updated) nutrientLookup.set(source, updated)
+  }
   if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
   if (hunting && distanceKm(blob, hunting.bit, PRIMORDIAL_RADIUS_KM) <= 0.065) {
     const bit = hunting.bit
@@ -1059,9 +1100,15 @@ function advancePrimordial(world: World) {
   }
   const corpses = Object.values(world.corpses).filter((corpse) => {
     if (world.day < corpse.expires || corpse.reservedBy !== undefined) return true
+    const remaining = Math.max(0, 1 - corpse.eaters.length / corpseMeals)
+    const yieldPoints = 900 + ((Math.imul(corpse.id, 0x9e3779b1) ^ world.seed) >>> 0) % 401
+    recordDecomposition(world.nutrients, world.entities[corpse.id], world.day, yieldPoints * remaining)
     delete world.corpses[corpse.id]
     return false
   })
+  const { expired, activated } = advanceNutrientCycle(world.nutrients, world.day)
+  for (const zone of expired) log(world, 'ambiente', `Se dispersó la zona de nutrientes ${zone.id}.`)
+  for (const zone of activated) log(world, 'ambiente', `Apareció la zona de nutrientes ${zone.id} con ${Math.round(zone.initial)} puntos de alimento.`)
   const blobs: BlobAnimal[] = []
   const bites: Bite[] = []
   for (const id of world.active) {
@@ -1079,14 +1126,20 @@ function advancePrimordial(world: World) {
   advanceBits(world, bites)
   const larvae = bites.filter((bite) => bite.died === null && bite.bite.stage === 'larva')
   const guardedBodies = corpses.flatMap(({ id, reservedBy }) => reservedBy === undefined ? [] : [world.entities[id]])
-  const patchAvailability = new Map(primordialPatches.map((patch) => {
+  const patches: DailyPatch[] = []
+  for (const patch of primordialPatches) {
     const strength = patchStrength(patch, world.day)
-    if (!patch.refuge) return [patch, strength] as const
-    const crowd = blobs.filter((blob) => distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= patch.radiusKm).length
-    return [patch, strength / (1 + crowd / 24)] as const
-  }))
-  const hasNutrients = primordialPatches.some((patch) => !patch.refuge && elements[patch.element].food > 0 && patchStrength(patch, world.day) > 0)
-  for (const blob of blobs) swimBlob(world, blob, corpses, larvae, guardedBodies, patchAvailability, hasNutrients)
+    if (strength <= 0) continue
+    const radiusKm = patchRadiusKm(patch, world.day)
+    const crowd = patch.refuge ? blobs.filter((blob) => distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= radiusKm).length : 0
+    patches.push({ ...patch, radiusKm, strength: strength / (1 + crowd / 24) })
+  }
+  const hasNutrients = patches.some((patch) => !patch.refuge && elements[patch.element].food > 0)
+  const nutrientLookup: NutrientLookup = new Map(world.nutrients.zones.map((zone) => [zone.id, zone]))
+  for (const zone of world.nutrients.zones) {
+    patches.push({ ...zone, element: 'biofilm', strength: 1, nutrientId: zone.id })
+  }
+  for (const blob of blobs) swimBlob(world, blob, corpses, larvae, guardedBodies, patches, nutrientLookup, hasNutrients)
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]
     if (a.energy <= 0) continue

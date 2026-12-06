@@ -1,4 +1,5 @@
 import { distanceKm } from './geography.ts'
+import { nutrientFadeDays } from './nutrients.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
 import type { BlobAnimal } from './world.ts'
@@ -27,7 +28,7 @@ export const elements = {
 } as const
 
 export type ElementId = keyof typeof elements
-type Patch = Point & { element: Exclude<ElementId, 'corpse' | 'biteCorpse' | 'bit'>; radiusKm: number; label?: string; endDay?: number; refuge?: boolean }
+export type Patch = Point & { element: Exclude<ElementId, 'corpse' | 'biteCorpse' | 'bit'>; radiusKm: number; label?: string; endDay?: number; refuge?: boolean }
 export const primordialPatches: readonly Patch[] = [
   { ...soupRegion, element: 'soup', label: 'Sopa' },
   { x: 795, y: 380, radiusKm: 22, element: 'biofilm', label: 'Banco lejano oriental', endDay: 200 },
@@ -37,8 +38,8 @@ export const primordialPatches: readonly Patch[] = [
   { x: 390, y: 251, radiusKm: 5.9, element: 'biofilm', label: 'Banco noroccidental', endDay: 600 },
   { x: 464, y: 311, radiusKm: 8.6, element: 'biofilm', label: 'Banco suroriental', endDay: 700 },
   { x: 442, y: 279, radiusKm: 6.3, element: 'biofilm', label: 'Banco oriental', endDay: 800 },
-  { x: 427, y: 275, radiusKm: 2.6, element: 'biofilm', label: 'Refugio de la Sopa', refuge: true },
-  { x: 458, y: 295, radiusKm: 3.0, element: 'biofilm', label: 'Refugio suroriental', refuge: true },
+  { x: 427, y: 275, radiusKm: 2.6, element: 'biofilm', label: 'Refugio de la Sopa', refuge: true, endDay: 1000 },
+  { x: 458, y: 295, radiusKm: 3.0, element: 'biofilm', label: 'Refugio suroriental', refuge: true, endDay: 1150 },
   { x: 411, y: 311, radiusKm: 5.6, element: 'salt', label: 'Llanura salina', endDay: 900 },
   { x: 442, y: 248, radiusKm: 5.7, element: 'vent', label: 'Surgencias termales', endDay: 1000 },
   { x: 572, y: 390, radiusKm: 13, element: 'vent', endDay: 1000 },
@@ -103,7 +104,11 @@ export function soupNutrients(day: number) {
 export function patchStrength(patch: Patch, day: number) {
   if (patch.element === 'soup') return soupNutrients(day)
   if (patch.refuge && day === 0) return 0
-  return patch.endDay !== undefined && day >= patch.endDay ? 0 : 1
+  return patch.endDay === undefined ? 1 : Math.max(0, Math.min(1, (patch.endDay - day) / nutrientFadeDays))
+}
+
+export function patchRadiusKm(patch: Patch, day: number) {
+  return patch.radiusKm * Math.sqrt(patchStrength(patch, day))
 }
 
 export function blobRegion(point: Point) {

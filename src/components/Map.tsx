@@ -11,7 +11,8 @@ import type { World } from '../simulation/world.ts'
 import { fitCamera, primordialCamera, surfaceTexture } from './atlas.ts'
 import type { Camera, Layer } from './atlas.ts'
 import { createGlobe, globeView, pickSurface, project } from './planet.ts'
-import { elements, patchStrength, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { elements, patchStrength, primordialPatches, soupNutrients } from '../simulation/blob.ts'
+import { nutrientZoneColor, nutrientZoneRadius } from '../simulation/nutrients.ts'
 import { bitColor, isBite } from '../simulation/bite.ts'
 
 const layers = [
@@ -31,9 +32,6 @@ const labels = [
 
 const foundingBoundary = Array.from({ length: 73 }, (_, index) => (
   destinationAt(foundingRegion, index / 72 * 2 * Math.PI, foundingRegion.radiusKm)
-))
-const soupBoundary = Array.from({ length: 73 }, (_, index) => (
-  destinationAt(soupRegion, index / 72 * 2 * Math.PI, soupRegion.radiusKm, PRIMORDIAL_RADIUS_KM)
 ))
 const primordialLabels = primordialPatches.flatMap((patch) => patch.label ? [{ ...patch, name: patch.label.toUpperCase() }] : [])
 
@@ -110,10 +108,11 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       frame = 0
       const data = state.current
       if (!ctx || width === 0 || height === 0) return
-      const soupChanged = primordial && Math.min(soupEndDay, previousWorld?.day ?? -1) !== Math.min(soupEndDay, data.world.day)
-      const bankChanged = primordial && primordialPatches.some(({ endDay }) =>
-        endDay !== undefined && ((previousWorld?.day ?? -1) >= endDay) !== (data.world.day >= endDay))
-      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen || soupChanged || bankChanged
+      const previousDay = previousWorld?.day ?? -1
+      const primordialChanged = primordial && (primordialPatches.some((patch) =>
+        patchStrength(patch, previousDay) !== patchStrength(patch, data.world.day))
+        || (previousWorld !== data.world && ((previousWorld?.nutrients.zones.length ?? 0) + data.world.nutrients.zones.length > 0)))
+      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen || primordialChanged
         || (!primordial && data.layer !== 'terrain' && previousWorld !== data.world)) {
         surfaceTexture(data.world, data.layer, texture)
         globe.texture(texture)
@@ -149,10 +148,10 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       globe.paint(view)
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       ctx.clearRect(0, 0, width, height)
-      if (currentCamera.current.scale < (primordial ? 12 : 8)) {
+      if (!primordial && currentCamera.current.scale < 8) {
         ctx.beginPath()
         let drawing = false
-        for (const point of primordial ? soupBoundary : foundingBoundary) {
+        for (const point of foundingBoundary) {
           const screen = project(view, point)
           if (!screen) { drawing = false; continue }
           if (drawing) ctx.lineTo(screen.x, screen.y)
@@ -160,7 +159,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           drawing = true
         }
         ctx.setLineDash([3, 5])
-        ctx.strokeStyle = primordial ? '#f6cf7daa' : '#c8e5a78e'
+        ctx.strokeStyle = '#c8e5a78e'
         ctx.lineWidth = 1
         ctx.stroke()
         ctx.setLineDash([])
@@ -263,7 +262,10 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         const visibleLabels = primordial ? primordialLabels.filter((patch) =>
           (patch.element === 'soup' || patchStrength(patch, data.world.day) > 0)
           && (patch.element !== 'biofilm' || currentCamera.current.scale >= 3)) : labels
-        for (const label of visibleLabels) {
+        const zoneLabels = primordial && currentCamera.current.scale >= 3
+          ? data.world.nutrients.zones.filter((zone) => nutrientZoneRadius(zone, data.world.day) >= 1)
+            .map((zone) => ({ ...zone, name: 'NUTRIENTES ' + zone.id })) : []
+        for (const label of [...visibleLabels, ...zoneLabels]) {
           const screen = project(view, label)
           if (!screen) continue
           const y = screen.y - (primordial ? 24 : 0)
@@ -423,6 +425,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         <select value="" onChange={(event) => {
           if (primordial) {
             const patch = primordialPatches.find((item) => item.label === event.target.value)
+              ?? world.nutrients.zones.find((zone) => `nutrientes-${zone.id}` === event.target.value)
             if (patch) onCamera({ center: patch, scale: 8 })
             return
           }
@@ -434,6 +437,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           if (zone) onCamera({ center: { x: zone.x, y: zone.y }, scale: 5 })
         }}>
           <option value="" disabled>Ir a una región</option>
+          {primordial && world.nutrients.zones.map((zone) => <option key={zone.id} value={`nutrientes-${zone.id}`}>Zona de nutrientes {zone.id}</option>)}
           {primordial ? primordialPatches.filter((patch) => patch.label && (patch.element === 'soup' || patchStrength(patch, world.day) > 0))
             .map((patch) => <option key={patch.label} value={patch.label}>{patch.label}</option>) : <>
             <option value="origin">Costa de Bruma · Origen</option><option value="valley">Isla de Bruma</option>
@@ -458,6 +462,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
                 <li key="bite"><i className="legend-dot" style={{ backgroundColor: species.bite.color }} />Bite · adulto volador</li>,
               ] : <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
             ))}
+            {primordial && <li><i className="legend-dot" style={{ backgroundColor: nutrientZoneColor }} />Nutrientes de descomposición</li>}
             {primordial && (Object.keys(elements) as (keyof typeof elements)[]).map((id) => (
               <li key={id}><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</li>
             ))}

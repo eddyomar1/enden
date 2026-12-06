@@ -10,6 +10,7 @@ import type { ZoneId } from '../simulation/terrain.ts'
 import { adultSize, formatLength, formatMass } from '../simulation/scale.ts'
 import { percent } from './Inspector.tsx'
 import { corpseMeals, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { nutrientZoneRadius } from '../simulation/nutrients.ts'
 import { isBite } from '../simulation/bite.ts'
 
 type ZoneFilter = 'all' | ZoneId
@@ -246,7 +247,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             {activeMetric === 'compound' && 'Concentración media en el brezo y carga acumulada en los herbívoros terrestres.'}
           </p>
           {primordial && <p className="field-hint">Nutrientes de la Sopa el día {sample.day} · {percent(soupNutrients(sample.day))}. Se agotan por completo el día {soupEndDay}.</p>}
-          {primordial && <p className="field-hint">Bancos temporales de biofilm activos · {survivingBanks.length} · Refugios renovables · {primordialPatches.filter((patch) => patch.refuge && sample.day > 0).length}
+          {primordial && <p className="field-hint">Bancos temporales de biofilm activos · {survivingBanks.length + primordialPatches.filter((patch) => patch.refuge && sample.day > 0 && sample.day < (patch.endDay ?? 0)).length}
             {survivingBanks.length > 0 && ` · próximo agotamiento el día ${survivingBanks[0].endDay}`}</p>}
         </div>
       </section>
@@ -273,6 +274,14 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
               })}
             </div>
           ) : <p className="small-empty">No quedan individuos vivos en esta zona.</p>}
+          {primordial && <details className="corpse-list">
+            <summary>Zonas de nutrientes por descomposición ({world.nutrients.zones.length})</summary>
+            {world.nutrients.zones.length ? <ul className="organism-list">
+              {world.nutrients.zones.map((area) => <li key={area.id}>Zona {area.id} · {Math.round(area.remaining)} de {Math.round(area.initial)} puntos
+                {' · '}{nutrientZoneRadius(area, world.day).toFixed(1).replace('.', ',')} km de radio</li>)}
+            </ul> : <p className="small-empty">No hay zonas activas.</p>}
+            {world.nutrients.pending.length > 0 && <p className="field-hint">Próxima zona en el día {world.nutrients.pending[0].opens}.</p>}
+          </details>}
           {primordial && <details className="corpse-list">
             <summary>Cadáveres ({corpses.length})</summary>
             {corpses.length ? <div className="organism-list" aria-label="Cadáveres">

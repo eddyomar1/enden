@@ -1,4 +1,5 @@
-import { blobTraits, breedingCosts, primordialPatches } from './blob.ts'
+import { blobTraits, breedingCosts, patchRadiusKm, primordialPatches } from './blob.ts'
+import { nutrientZoneRadius } from './nutrients.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { species } from './species.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
@@ -49,7 +50,7 @@ function isAdult(entity: Entity): entity is AdultBite {
 
 export function biteTraits(bite: Bite) {
   return {
-    maturityDays: Math.round(35 + 30 * gene(bite, 0)),
+    maturityDays: Math.round(species.bite.maturity + 30 * (gene(bite, 0) - 0.5)),
     nestDistanceKm: Math.max(100, 75 + 50 * gene(bite, 1)),
     flightHours: 6 + 16 * gene(bite, 2),
   }
@@ -59,9 +60,13 @@ function currentKmPerDay(bit: Bite) {
   return 1.6 + (bit.id % 10) * 0.18
 }
 
-export function biteMobility(bite: Bite) {
+function nurseryDays(bite: Bite) {
+  return Math.floor(biteTraits(bite).maturityDays * 0.60)
+}
+
+export function biteMobility(bite: Bite, age: number) {
   if (bite.bite.stage === 'larva') {
-    const drift = currentKmPerDay(bite)
+    const drift = age < nurseryDays(bite) ? 0 : currentKmPerDay(bite)
     return { kmPerDay: drift, kmPerHour: drift / 24 }
   }
   if (bite.bite.activity) return { kmPerDay: 0, kmPerHour: 0 }
@@ -91,7 +96,7 @@ export function seedBites(world: World) {
   }
   for (let index = 0; index < foundersPerStage; index++) {
     const point = destinationAt(soupRegion, index * 2 * Math.PI / foundersPerStage, 5 + index % 6 / 2, PRIMORDIAL_RADIUS_KM)
-    const adult = addBite(world, point, firstGenome(), { stage: 'adult', maturedOn: 0, fed: false, flightHours: 0 }, 50)
+    const adult = addBite(world, point, firstGenome(), { stage: 'adult', maturedOn: 0, fed: false, flightHours: 0 }, species.bite.maturity)
     adult.sex = founderSex()
     adult.lastReproduced = -species.bite.breedingInterval
   }
@@ -133,7 +138,7 @@ export function advanceBits(world: World, bites: Bite[]) {
     if (age >= maturity) {
       bite.bite = { stage: 'adult', maturedOn: world.day, flightHours: 0, fed: false }
       log(world, 'interacción', `${entityLabel(bite)} completó la metamorfosis y se convirtió en Bite.`, undefined, bite.id)
-    } else {
+    } else if (age >= nurseryDays(bite)) {
       moveTowards(bite, bite.bite.driftTo, currentKmPerDay(bite))
     }
   }
@@ -248,7 +253,8 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
     startFeeding(world, bite, target, world.day)
     return
   }
-  const shelter = primordialPatches.some((patch) => patch.refuge && distance(target, patch) <= patch.radiusKm)
+  const shelter = primordialPatches.some((patch) => patch.refuge && distance(target, patch) < patchRadiusKm(patch, world.day))
+    || world.nutrients.zones.some((zone) => distance(target, zone) < nutrientZoneRadius(zone, world.day))
   if (!isBlob(target) || random(world) >= attachmentChance * (shelter ? 0.12 : 1)) return
   if (random(world) < blobTraits(target).biteEscapeChance) {
     log(world, 'interacción', `${entityLabel(target)} esquivó el ataque del Bite ${entityLabel(bite)}.`, undefined, target.id)

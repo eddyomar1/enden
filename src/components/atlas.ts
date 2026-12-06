@@ -1,7 +1,8 @@
 import { compoundOf, moistureAt } from '../simulation/world.ts'
 import type { World } from '../simulation/world.ts'
 import { destinationAt } from '../simulation/geography.ts'
-import { elements, patchStrength, primordialPatches } from '../simulation/blob.ts'
+import { nutrientZoneColor, nutrientZoneRadius, nutrientZoneStrength } from '../simulation/nutrients.ts'
+import { elements, patchRadiusKm, patchStrength, primordialPatches } from '../simulation/blob.ts'
 import {
   crossing, crossingY, foundingRegion, longitudeDelta, PRIMORDIAL_RADIUS_KM, soupRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
 } from '../simulation/terrain.ts'
@@ -193,15 +194,19 @@ function getPrimordialAtlas() {
   return canvas
 }
 
-const patchOutlines = primordialPatches.map((patch) => Array.from({ length: 48 }, (_, index) =>
-  destinationAt(patch, index / 48 * Math.PI * 2, patch.radiusKm, PRIMORDIAL_RADIUS_KM)))
-
-function drawPrimordial(ctx: CanvasRenderingContext2D, day: number, layer: Layer) {
+function drawPrimordial(ctx: CanvasRenderingContext2D, world: World, layer: Layer) {
   ctx.drawImage(getPrimordialAtlas(), 0, 0)
-  for (const [index, patch] of primordialPatches.entries()) {
-    const strength = patchStrength(patch, day)
-    if (!strength) continue
-    const outline = patchOutlines[index]
+  const day = world.day
+  const areas = [
+    ...primordialPatches.map((patch) => ({ ...patch, strength: patchStrength(patch, day),
+      radius: patchRadiusKm(patch, day), color: elements[patch.element].color })),
+    ...world.nutrients.zones.map((zone) => ({ ...zone, strength: nutrientZoneStrength(zone, day),
+      radius: nutrientZoneRadius(zone, day), color: nutrientZoneColor })),
+  ]
+  for (const patch of areas) {
+    if (!patch.strength) continue
+    const outline = Array.from({ length: 48 }, (_, index) =>
+      destinationAt(patch, index / 48 * Math.PI * 2, patch.radius, PRIMORDIAL_RADIUS_KM))
     for (const offset of [-WORLD_WIDTH, 0, WORLD_WIDTH]) {
       ctx.beginPath()
       outline.forEach((point, vertex) => {
@@ -210,12 +215,12 @@ function drawPrimordial(ctx: CanvasRenderingContext2D, day: number, layer: Layer
         else ctx.lineTo(x, point.y)
       })
       ctx.closePath()
-      ctx.fillStyle = elements[patch.element].color
-      ctx.globalAlpha = strength * (layer === 'chemistry' ? 0.34 : 0.14)
+      ctx.fillStyle = patch.color
+      ctx.globalAlpha = patch.strength * (layer === 'chemistry' ? 0.34 : 0.14)
       ctx.fill()
-      ctx.strokeStyle = elements[patch.element].color
+      ctx.strokeStyle = patch.color
       ctx.lineWidth = 1.15
-      ctx.globalAlpha = strength * (layer === 'chemistry' ? 0.73 : 0.35)
+      ctx.globalAlpha = patch.strength * (layer === 'chemistry' ? 0.73 : 0.35)
       ctx.stroke()
     }
   }
@@ -226,7 +231,7 @@ export function surfaceTexture(world: World, layer: Layer, canvas: HTMLCanvasEle
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   if (world.scenario === 'primordial') {
-    drawPrimordial(ctx, world.day, layer)
+    drawPrimordial(ctx, world, layer)
     return
   }
   ctx.drawImage(getAtlas(), oceanMargin.x, oceanMargin.y, WORLD_WIDTH, WORLD_HEIGHT, 0, 0, WORLD_WIDTH, WORLD_HEIGHT)

@@ -172,7 +172,7 @@ export function Guide({ scenario, reset }: { scenario: Scenario; reset: () => vo
     <>
       <ol className="guide-steps">
         {scenario === 'primordial' ? <>
-          <li><Sprout size={22} /><div><strong>Sigue las fuentes de alimento</strong><p>La Sopa se agota el día 100. A partir del día 200 desaparece un banco de biofilm cada cien días. La capa Elementos muestra los que siguen activos.</p></div></li>
+          <li><Sprout size={22} /><div><strong>Sigue las fuentes de alimento</strong><p>Los bancos de biofilm se contraen hasta agotarse. Los cadáveres que se descomponen cerca pueden dejar una zona de nutrientes 500 días después. Usa la capa Elementos para localizarla.</p></div></li>
           <li><Waves size={22} /><div><strong>Observa la metamorfosis</strong><p>En Poblaciones, abre Bit / Bite para seguir las larvas y los adultos. El inspector muestra cuánto falta para madurar o cuánto lleva el Bite adherido a un Blob.</p></div></li>
           <li><FlaskConical size={22} /><div><strong>Observa un Blob</strong><p>Abre Tolerancias para ver qué contactos le hacen daño y Explorar anatomía para mover su única articulación.</p></div></li>
         </> : <>
