@@ -9,7 +9,7 @@ import { Populations } from './components/Population.tsx'
 import { Journal } from './components/Journal.tsx'
 import { Environment, Experiment, Guide, Modal, Restart } from './components/Dialogs.tsx'
 import { AnatomyViewer } from './components/Anatomy.tsx'
-import { fitCamera } from './components/atlas.ts'
+import { fitCamera, primordialCamera } from './components/atlas.ts'
 import { seasonOf } from './simulation/world.ts'
 import type { Entity, World } from './simulation/world.ts'
 import type { Scenario, SpeciesId } from './simulation/species.ts'
@@ -69,8 +69,8 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [following, setFollowing] = useState(false)
-  const [camera, setCamera] = useState(fitCamera)
-  const [selectedSpecies, setSelectedSpecies] = useState<SpeciesId>('crawler')
+  const [camera, setCamera] = useState(primordialCamera)
+  const [selectedSpecies, setSelectedSpecies] = useState<SpeciesId>('blob')
 
   function dispatch(action: Action) {
     if (!worker.current) return
@@ -116,6 +116,7 @@ export default function App() {
 
   if (!lab) return <main className="planet-loading" role="status">{loadError ? 'No se pudo iniciar la simulación.' : 'Preparando el planeta…'}</main>
   const { world, reference, forkDay, release } = lab
+  const initialView = world.scenario === 'primordial' ? primordialCamera : fitCamera
   const notice = release?.species === selectedSpecies
     ? release.count > 0 ? 'Se introdujeron ' + release.count + ' individuos.' : 'El ecosistema alcanzó la capacidad de este grupo.'
     : ''
@@ -152,10 +153,10 @@ export default function App() {
     dispatch({ type: 'reset', seed, scenario })
     setRunning(false)
     setSpeed(1)
-    setCamera(fitCamera)
+    setCamera(scenario === 'primordial' ? primordialCamera : fitCamera)
     setSelected(null)
     setFollowing(false)
-    setSelectedSpecies(scenario === 'evolution' ? 'crawler' : 'deer')
+    setSelectedSpecies(scenario === 'primordial' ? 'blob' : scenario === 'evolution' ? 'crawler' : 'deer')
     setInspectorOpen(false)
     setDialog(null)
   }
@@ -164,7 +165,7 @@ export default function App() {
     <div className="app-shell globe-shell">
       <header className="site-header">
         <div className="header-wrap">
-          <button className="brand" onClick={() => { setFollowing(false); setCamera(fitCamera) }} aria-label="Enden, volver a la órbita">
+          <button className="brand" onClick={() => { setFollowing(false); setCamera(initialView) }} aria-label="Enden, volver a la órbita">
             <span className="brand-icon"><Sprout size={23} strokeWidth={1.75} /></span>
             <span>enden<span className="brand-period">.</span></span>
           </button>
@@ -182,7 +183,7 @@ export default function App() {
       </header>
 
       <main className="globe-workspace">
-        <EcosystemMap world={world} selected={selected} onSelect={(id) => inspect(id)} camera={camera}
+        <EcosystemMap key={world.scenario} world={world} selected={selected} onSelect={(id) => inspect(id)} camera={camera}
           onCamera={(next) => { setFollowing(false); setCamera(next) }} />
         {loadError && <div className="planet-error" role="alert">La simulación se detuvo. Recarga la pestaña para reiniciarla.</div>}
         {inspectorOpen && (
@@ -209,7 +210,7 @@ export default function App() {
         {dialog === 'experiment' && <Experiment world={world} reference={reference} forkDay={forkDay}
           onFork={() => { setRunning(false); dispatch({ type: 'fork' }) }} onDiscard={() => dispatch({ type: 'discard' })}
           onAdvance={() => advance(10)} onEnvironment={() => setDialog('environment')} />}
-        {dialog === 'guide' && <Guide reset={() => setDialog('reset')} />}
+        {dialog === 'guide' && <Guide scenario={world.scenario} reset={() => setDialog('reset')} />}
         {dialog === 'reset' && <Restart seed={world.seed} scenario={world.scenario} onReset={reset} />}
         {dialog === 'anatomy' && target && hasAnatomy(target) && <AnatomyViewer key={target.id} world={world} animal={target} />}
       </Modal>}

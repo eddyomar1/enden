@@ -2,6 +2,8 @@ export const WORLD_WIDTH = 1000
 export const WORLD_HEIGHT = 540
 export const WORLD_AREA_KM2 = 500_000
 export const PLANET_RADIUS_KM = Math.sqrt(WORLD_AREA_KM2 / (4 * Math.PI))
+export const PRIMORDIAL_AREA_KM2 = 30_000
+export const PRIMORDIAL_RADIUS_KM = Math.sqrt(PRIMORDIAL_AREA_KM2 / (4 * Math.PI))
 export const KM_PER_UNIT = Math.sqrt(WORLD_AREA_KM2 / (WORLD_WIDTH * WORLD_HEIGHT))
 export const SHORELINE = 0.012
 
@@ -18,6 +20,7 @@ export const zones = {
 export type ZoneId = keyof typeof zones
 export type Point = { x: number; y: number }
 export const foundingRegion = { name: 'Costa de Bruma', x: 374, y: 432, radiusKm: 48 } as const
+export const soupRegion = { name: 'Sopa', x: 412, y: 279, radiusKm: 4.2 } as const
 export const zoneIds = Object.keys(zones) as ZoneId[]
 
 export function clamp(value: number, min: number, max: number) {

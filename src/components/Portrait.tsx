@@ -243,8 +243,8 @@ export function Portrait({ entity, lengthM }: { entity: Entity; lengthM?: number
     line(ctx, 'M16 76 h13 M291 76 h13 M160 3 v9 M160 139 v9', color + '50', 1)
     ctx.globalAlpha = entity.died === null ? 1 : 0.53
     if (hasAnatomy(entity)) {
-      const model = buildAnatomy(entity, (lengthM ?? 0.1) * 100)
-      renderAnatomy(ctx, model, { width: 320, height: 151, reference: 12, camera: defaultAnatomyCamera, layer: 'body' })
+      const model = buildAnatomy(entity, (lengthM ?? 0.1) * 100, entity.species === 'blob' ? 0.25 : 0)
+      renderAnatomy(ctx, model, { width: 320, height: 151, reference: entity.species === 'blob' ? 8 : 12, camera: defaultAnatomyCamera, layer: 'body' })
       ctx.restore()
       return
     }

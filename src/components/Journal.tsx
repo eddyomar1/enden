@@ -20,7 +20,7 @@ export function Journal({ world, inspect }: { world: World; inspect: (id: number
   return (
     <section className="panel data-panel journal" aria-labelledby="journal-title">
       <div className="sub-panel-head">
-        <div className="panel-title"><BookOpen size={18} /><h2 id="journal-title">Registro del archipiélago</h2></div>
+        <div className="panel-title"><BookOpen size={18} /><h2 id="journal-title">{world.scenario === 'primordial' ? 'Registro del mundo primordial' : 'Registro del archipiélago'}</h2></div>
         <label className="field compact"><span>Eventos</span>
           <select aria-label="Filtrar eventos" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
             <option value="all">Todos</option>

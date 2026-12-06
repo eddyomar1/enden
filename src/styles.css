@@ -663,6 +663,15 @@ svg { flex-shrink: 0; }
 .anatomy-hint, .anatomy-facts { margin: 0; }
 .anatomy-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .anatomy-bone { display: grid; gap: 5px; }
+.soup-status { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 7px; border: 1px solid #8d744e; border-radius: 6px; color: #f0d5a1; background: #23302b; font: 500 11px var(--mono); cursor: pointer; pointer-events: auto; }
+.soup-status i { width: 6px; height: 6px; border-radius: 50%; background: #f6cf7d; }
+.soup-status:hover { border-color: #f6cf7d; }
+.tolerance-readings dl { display: grid; gap: 6px; margin: 9px 0 0; }
+.tolerance-readings dl > div { padding: 7px 8px; border: 1px solid var(--line-soft); border-radius: 6px; }
+.tolerance-readings dt { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 11px; }
+.tolerance-readings dd { margin: 4px 0 0; color: var(--muted); font-size: 11px; }
+.tolerance-readings dd strong { color: var(--green); font-family: var(--mono); }
+.tolerance-readings dd small { display: block; margin-top: 3px; font-size: 10px; }
 @media (max-width: 620px) {
   .anatomy-fields, .anatomy-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .anatomy-models.comparing { grid-template-columns: minmax(0, 1fr); }
@@ -904,6 +913,8 @@ svg { flex-shrink: 0; }
 .floating-inspector { top: 103px; max-height: calc(100% - 185px); }
 @media (max-width: 670px) {
   .planet-jump { top: 111px; left: 12px; right: auto; }
+  .primordial .planet-tools { top: 106px; }
+  .primordial .planet-jump { top: 140px; }
   .floating-inspector { top: auto; max-height: 49%; }
 }
 .globe-legend { position: absolute; left: 25px; bottom: 86px; color: #d0dfd4; font-size: 11px; }

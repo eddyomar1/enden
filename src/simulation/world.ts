@@ -3,7 +3,9 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
+import { breedingCosts, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import type { BlobMode, ElementId, Physiology } from './blob.ts'
+import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
 export const DEFAULT_SEED = 42061
@@ -41,9 +43,16 @@ export type Animal = Organism & {
   heading: number
   traveledTodayKm: number
   traveledTotalKm: number
-  sex: 'female' | 'male'
+  sex: BlobMode
   destination: 'valley' | 'island' | null
   lineage: string | null
+  physiology?: Physiology
+}
+
+export type BlobAnimal = Animal & { species: 'blob'; physiology: Physiology }
+
+export function isBlob(entity: Entity): entity is BlobAnimal {
+  return entity.kind === 'fauna' && entity.species === 'blob' && entity.physiology !== undefined
 }
 
 export type Plant = Organism & {
@@ -95,7 +104,7 @@ const HISTORY_DAYS = 360
 const EVENT_LIMIT = 220
 const facilitationDays: Record<Habitat, number> = { land: 10, sea: 14 }
 const facilitatedFertilityMultiplier = 2
-export const sexLabels: Record<Animal['sex'], string> = { female: 'Hembra', male: 'Macho' }
+export const sexLabels: Record<Animal['sex'], string> = { female: 'Hembra', male: 'Macho', asexual: 'Asexual' }
 
 export function lineageName(lineage: EvolvedSpecies) {
   return lineage.parent === null ? species[lineage.root].name : 'Especie ' + lineage.id
@@ -152,7 +161,8 @@ export function mobility(world: World, animal: Animal) {
   const definition = species[animal.species]
   const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
   const condition = clamp(animal.energy / 65, 0.28, 1)
-  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * gene(animal, 1)) * growth * condition
+  const flexion = animal.species === 'blob' ? 0.75 + gene(animal, 3) * 0.5 : 1
+  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * gene(animal, 1)) * growth * condition * flexion
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
   return { kmPerHour: speed, kmPerDay: speed * hours }
 }
@@ -208,7 +218,7 @@ function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
   }
 }
 
-function inheritFromPlant(world: World, parent: Plant): Birth {
+function inheritFromSingle(world: World, parent: Entity): Birth {
   const [firstStrand, firstMutations] = mutateChromosome(world, parent.genome[0])
   const [secondStrand, secondMutations] = mutateChromosome(world, parent.genome[1])
   return {
@@ -281,7 +291,7 @@ function foundingPosition(world: World, id: SpeciesId) {
 
 function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age = 0) {
   const common: Organism = {
-    ...birth, x: point.x, y: point.y, id: world.nextId++, zone: zoneAt(point.x, point.y),
+    ...birth, x: point.x, y: point.y, id: world.nextId++, zone: world.scenario === 'primordial' ? 'ocean' : zoneAt(point.x, point.y),
     born: world.day - age, died: null, contact: null, lastReproduced: world.day, edits: [[], []],
   }
   const entity: Entity = isFauna(id)
@@ -290,6 +300,7 @@ function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age 
         load: 0, sex: random(world) < 0.5 ? 'female' : 'male',
         heading: between(world, 0, Math.PI * 2), destination: null, traveledTodayKm: 0, traveledTotalKm: 0,
         lineage: isBasal(id) ? id : null,
+        ...(id === 'blob' ? { physiology: createPhysiology(world.seed, common.id) } : {}),
       }
     : { ...common, kind: 'flora', species: id, biomass: age ? between(world, 0.55, 1) : 0.22, defense: 0, lastFacilitation: null }
   world.entities[entity.id] = entity
@@ -351,11 +362,25 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
   const world: World = {
     seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {},
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
-    mutationRate: scenario === 'evolution' ? 0.10 : 0.035, crossingOpen: false, events: [], interventions: [], history: [],
+    mutationRate: scenario === 'classic' ? 0.035 : 0.10, crossingOpen: false, events: [], interventions: [], history: [],
     lineages: {}, nextLineage: 1, pendingSplits: [],
   }
+  if (scenario === 'primordial') {
+    for (const [sex, count] of Object.entries(founderModes) as [BlobMode, number][]) {
+      for (let index = 0; index < count; index++) {
+        const point = destinationAt(soupRegion, between(world, 0, Math.PI * 2), between(world, 0.14, 1.65), PRIMORDIAL_RADIUS_KM)
+        const founder = addEntity(world, 'blob', point, founderGenome(world, 'blob'), 8 + Math.floor(between(world, 0, 9))) as BlobAnimal
+        founder.sex = sex
+        founder.energy = between(world, 78, 96)
+        founder.lastReproduced = -Math.floor(between(world, 8, 19))
+      }
+    }
+    log(world, 'ambiente', 'Veinte Blobs fundaron la población en la Sopa.')
+    recordSample(world)
+    return world
+  }
   const counts: Record<SpeciesId, number> = {
-    crawler: 104, swimmer: 77, axial: 36,
+    blob: 0, crawler: 104, swimmer: 77, axial: 36,
     deer: 33, hare: 45, fox: 6, lynx: 4, heather: 145, fern: 140,
     surgeon: 44, turtle: 24, grouper: 8, shark: 4, eelgrass: 97, kelp: 78, seaflower: 65,
   }
@@ -639,7 +664,7 @@ function feed(world: World, animal: Animal, animals: Animal[], plants: Plant[], 
   }
 
   if (definition.diet.mode === 'carnivore') hunt(world, animal, animals, definition.diet, stride)
-  else graze(world, animal, plants, definition.diet, stride)
+  else if (definition.diet.mode === 'herbivore') graze(world, animal, plants, definition.diet, stride)
 }
 
 function readyToReproduce(world: World, entity: Entity) {
@@ -759,7 +784,7 @@ function reproducePlants(world: World, plants: Plant[], conditions: Record<ZoneI
     const crowding = plants.filter((candidate) => candidate.died === null && latitudeSeparationKm(candidate, point) < 0.16
       && distanceKm(candidate, point) < 0.16).length
     if (crowding > 4) continue
-    const offspring = addEntity(world, parent.species, point, inheritFromPlant(world, parent))
+    const offspring = addEntity(world, parent.species, point, inheritFromSingle(world, parent))
     parent.biomass -= 0.11
     parent.lastReproduced = world.day
     count++
@@ -767,8 +792,123 @@ function reproducePlants(world: World, plants: Plant[], conditions: Record<ZoneI
   }
 }
 
+function blobContact(blobby: BlobAnimal, element: ElementId, day: number, strength = 1) {
+  const contact = expose(blobby.physiology, element, day, elements[element].damage * strength)
+  blobby.physiology = contact.physiology
+  blobby.energy -= contact.damage
+}
+
+function swimBlob(world: World, blob: BlobAnimal) {
+  const budget = mobility(world, blob).kmPerDay
+  let target: (typeof primordialPatches)[number] | undefined
+  let best = 0
+  for (const patch of primordialPatches) {
+    const food = elements[patch.element].food * patchStrength(patch, world.day)
+    if (food === 0) continue
+    const separation = distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM)
+    const trip = Math.max(0, separation - patch.radiusKm * 0.80)
+    if (trip > 11 + gene(blob, 3) * 5) continue
+    const score = food - trip * 0.55
+    if (score > best) { target = patch; best = score }
+  }
+
+  const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
+  const heading = target && direct ? bearingTo(blob, target) : blob.heading + between(world, -0.55, 0.55)
+  const travel = budget * (direct ? 1 : 0.58)
+  const point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
+  blob.heading = heading
+  blob.x = point.x
+  blob.y = point.y
+  blob.traveledTodayKm = travel
+  blob.traveledTotalKm += travel
+  const temperature = world.climate.ocean.temperature
+  blob.energy -= 3.1 + gene(blob, 0) * 1.35 + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
+
+  const exposures = new Map<ElementId, number>()
+  for (const patch of primordialPatches) {
+    const strength = patchStrength(patch, world.day)
+    if (strength <= 0 || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
+    exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, strength))
+  }
+  let intake = 0
+  for (const [element, strength] of exposures) {
+    blobContact(blob, element, world.day, strength)
+    intake = Math.max(intake, elements[element].food * strength)
+  }
+  blob.energy = Math.min(100, blob.energy + intake * (0.78 + gene(blob, 2) * 0.52))
+}
+
+function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
+  let living = blobs.filter((blob) => blob.died === null).length
+  const ready = (blob: BlobAnimal, health: number) => readyToReproduce(world, blob) && blob.energy >= health
+  for (const parent of blobs) {
+    if (living >= 180) break
+    if (parent.sex === 'male' || !ready(parent, parent.sex === 'asexual' ? 87 : 64)) continue
+    const clonal = parent.sex === 'asexual'
+    if (random(world) >= species.blob.fertility * (clonal ? 0.65 : 1)) continue
+    let father: BlobAnimal | undefined
+    if (!clonal) {
+      let closest = 0.90
+      for (const candidate of blobs) {
+        if (candidate.sex !== 'male' || !ready(candidate, 69)) continue
+        if (latitudeSeparationKm(parent, candidate, PRIMORDIAL_RADIUS_KM) >= closest) continue
+        const separation = distanceKm(parent, candidate, PRIMORDIAL_RADIUS_KM)
+        if (separation >= closest) continue
+        father = candidate
+        closest = separation
+      }
+      if (!father) continue
+    }
+    const birth = father ? inheritFromPair(world, parent, father) : inheritFromSingle(world, parent)
+    const child = addEntity(world, 'blob', parent, birth) as BlobAnimal
+    if (clonal) child.sex = 'asexual'
+    child.physiology = inheritTolerance(child.physiology, parent.physiology, father?.physiology)
+    parent.energy -= breedingCosts[parent.sex]
+    parent.lastReproduced = world.day
+    if (father) {
+      father.energy -= breedingCosts.male
+      father.lastReproduced = world.day
+    }
+    living++
+    log(world, 'nacimiento', 'Nació ' + entityLabel(child) + (clonal ? ' por reproducción asexual.' : ' por reproducción sexual.'), undefined, child.id)
+  }
+}
+
+function advancePrimordial(world: World) {
+  if (world.day === soupEndDay) log(world, 'ambiente', 'Día 100. Se agotaron por completo los nutrientes de la Sopa.')
+  const blobs: BlobAnimal[] = []
+  for (const id of world.active) {
+    const entity = world.entities[id]
+    if (!isBlob(entity)) continue
+    const blob = { ...entity }
+    world.entities[id] = blob
+    swimBlob(world, blob)
+    blobs.push(blob)
+  }
+  for (let first = 0; first < blobs.length; first++) {
+    const a = blobs[first]
+    for (let second = first + 1; second < blobs.length; second++) {
+      const b = blobs[second]
+      if (latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
+      blobContact(a, 'blob', world.day)
+      blobContact(b, 'blob', world.day)
+    }
+  }
+  for (const blob of blobs) {
+    if (blob.energy <= 0) die(world, blob, 'agotamiento')
+    else if (ageOf(world, blob) > species.blob.lifespan + gene(blob, 0) * 26) die(world, blob, 'vejez')
+  }
+  reproduceBlobs(world, blobs)
+  world.active = world.active.filter((id) => world.entities[id].died === null)
+}
+
 function advanceDay(world: World) {
   world.day++
+  if (world.scenario === 'primordial') {
+    advancePrimordial(world)
+    recordSample(world)
+    return
+  }
   const conditions = fromZones((zone) => conditionAt(world, zone))
   const land = { animals: [] as Animal[], plants: [] as Plant[] }
   const sea = { animals: [] as Animal[], plants: [] as Plant[] }
@@ -822,12 +962,13 @@ export function setClimate(world: World, zone: ZoneId, patch: Partial<Climate>):
   if (climate.rain === updated.rain && climate.temperature === updated.temperature) return world
   next.climate = { ...world.climate, [zone]: updated }
   const weather = updated.temperature + ' °C' + (zone === 'ocean' ? '' : ' y ' + updated.rain + ' % de lluvia')
-  log(next, 'ambiente', zones[zone].name + ' quedó a ' + weather + '.', zone)
+  const region = world.scenario === 'primordial' ? 'El océano primordial' : zones[zone].name
+  log(next, 'ambiente', region + ' quedó a ' + weather + '.', zone)
   return next
 }
 
 export function setCrossing(world: World, open: boolean): World {
-  if (world.crossingOpen === open) return world
+  if (world.scenario === 'primordial' || world.crossingOpen === open) return world
   const next = copyWorld(world)
   next.crossingOpen = open
   if (!open) {
@@ -875,6 +1016,7 @@ export function setAllele(world: World, id: number, strand: 0 | 1, locus: number
 }
 
 export function introduce(world: World, id: SpeciesId, zone: ZoneId, count: number): World {
+  if (world.scenario === 'primordial') return world
   const { habitat, kind, maturity } = species[id]
   if (!scenarioSpecies[world.scenario].includes(id) || habitat !== zones[zone].habitat) return world
   const occupied = world.active.filter((entityId) => {

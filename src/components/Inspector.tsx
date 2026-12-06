@@ -2,8 +2,10 @@ import { ArrowDownRight, Bone, ChevronLeft, ChevronRight, Crosshair, Dna, Focus,
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
-import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
-import type { Animal, Entity, World } from '../simulation/world.ts'
+import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, isBlob, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
+import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
+import { blobRegion, breedingCosts, elements } from '../simulation/blob.ts'
+import type { ElementId } from '../simulation/blob.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
 import { depthAt, zones } from '../simulation/terrain.ts'
@@ -48,6 +50,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const marine = definition.habitat === 'sea'
   const form = entity.kind === 'fauna' && isBasal(entity.species) ? phenotype(entity) : null
   const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
+  const blob = isBlob(entity)
   const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
     : contact?.kind === 'preyed' ? 'Depredador'
       : entity.kind === 'fauna' ? 'Último alimento' : 'Última mordida'
@@ -72,7 +75,8 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <dl className="quick-facts">
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
-        <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' ? 'Sexual' : 'Asexual'}</dd></div>
+        <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' && entity.sex !== 'asexual' ? 'Sexual' : 'Asexual'}</dd></div>
+        {blob && <div><dt>Coste reproductivo</dt><dd>{breedingCosts[entity.sex]} % de la energía máxima</dd></div>}
         {entity.kind === 'flora' && boost && (
           <>
             <div><dt>Fauna facilitadora</dt><dd>{world.scenario === 'evolution' ? (marine ? 'Nadadores' : 'Reptantes y axiales') : species[species[entity.species].facilitator].name}</dd></div>
@@ -101,7 +105,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
           </>
         ) : entity.kind === 'flora' && <div><dt>Alcance habitual de dispersión</dt><dd>{distance.format(offspringDispersalKm(entity))} km</dd></div>}
       </dl>
-      {!form && diet && (marine || diet.mode === 'carnivore') && (
+      {!form && diet && diet.mode !== 'absorption' && (marine || diet.mode === 'carnivore') && (
         <p className="diet-summary">
           <strong>{diet.mode === 'carnivore' ? 'Presas' : 'Planta preferida'}</strong>
           {diet.mode === 'carnivore' ? diet.prey.map((id) => species[id].name).join(' · ') : species[diet.preferred].name}
@@ -118,7 +122,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
           </span>
           <ArrowDownRight size={17} />
         </button>
-      ) : <p className="small-empty">Todavía no se registran interacciones.</p>}
+      ) : !blob && <p className="small-empty">Todavía no se registran interacciones.</p>}
       {visit && visitor && (
         <button className="contact-card" onClick={() => onSelect(visitor.id)}>
           <span>
@@ -134,11 +138,33 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
 
 function organismRole(entity: Entity) {
   const environment = species[entity.species].habitat
+  if (isBlob(entity)) return 'Fauna primordial'
   if (entity.kind === 'flora') return environment === 'sea' ? 'Flora marina' : 'Flora terrestre'
   if (isBasal(entity.species)) return environment === 'sea' ? 'Fauna marina' : 'Fauna terrestre'
   const diet = species[entity.species].diet
   if (diet.mode === 'herbivore') return environment === 'sea' ? 'Herbívoro marino' : 'Herbívoro terrestre'
   return isApex(entity.species) ? 'Depredador ápice' : 'Carnívoro'
+}
+
+function Tolerances({ animal }: { animal: BlobAnimal }) {
+  const format = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
+  return (
+    <div className="tolerance-readings">
+      <p className="field-hint">La tolerancia reduce el daño. Cada día adicional de contacto suma 0,25, hasta un máximo de 1.</p>
+      <dl>
+        {(Object.keys(elements) as ElementId[]).map((id) => {
+          const entry = animal.physiology.tolerances[id]
+          return (
+            <div key={id}>
+              <dt><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</dt>
+              <dd>{entry ? <><strong>{format.format(entry.value)} / 1</strong>
+                <small>{entry.days ? `${entry.days} ${entry.days === 1 ? 'día' : 'días'} de contacto · último daño ${format.format(entry.lastDamage)}` : 'Heredada · sin contacto propio'}</small></> : 'Sin contacto'}</dd>
+            </div>
+          )
+        })}
+      </dl>
+    </div>
+  )
 }
 
 function AlleleEditor({ entity, locus, save }: { entity: Entity; locus: number; save: Props['onEdit'] }) {
@@ -246,7 +272,7 @@ function Genotype({ world, entity, onSelect, onEdit }: {
         <div className="gene-parents">
           {entity.parents.map((id, index) => (
             <button key={id} className="quiet-button" onClick={() => onSelect(id)}>
-              {entity.kind === 'flora' ? 'A y B' : index === 0 ? 'A' : 'B'} de {entityLabel(world.entities[id])}<ChevronRight size={13} />
+              {entity.parents?.length === 1 ? 'A y B' : index === 0 ? 'A' : 'B'} de {entityLabel(world.entities[id])}<ChevronRight size={13} />
             </button>
           ))}
         </div>
@@ -263,12 +289,12 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
   const parents = entity.parents?.map((id) => world.entities[id]) ?? []
   return (
     <div className="genealogy">
-      <div className="subheading">{entity.kind === 'flora' ? 'Planta de origen' : 'Progenitores'}</div>
+      <div className="subheading">{entity.kind === 'flora' ? 'Planta de origen' : parents.length === 1 ? 'Progenitor' : 'Progenitores'}</div>
       {parents.length ? (
         <div className="ancestor-row">
           {parents.map((parent, index) => (
             <button className="ancestor" key={parent.id} onClick={() => onSelect(parent.id)}>
-              <span>{entity.kind === 'fauna' && (index === 0 ? 'Madre · ' : 'Padre · ')}{entityLabel(parent)}</span>
+              <span>{entity.kind === 'fauna' && parents.length === 2 && (index === 0 ? 'Madre · ' : 'Padre · ')}{entityLabel(parent)}</span>
               <small>{parent.died === null ? 'Con vida' : 'Sin vida'} · gen. {parent.generation}</small>
             </button>
           ))}
@@ -286,8 +312,10 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
 }
 
 export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClose, onAnatomy, following, onEdit }: Props) {
-  const [tab, setTab] = useState<'Rasgos' | 'Genoma' | 'Linaje'>('Rasgos')
+  const [tab, setTab] = useState<'Rasgos' | 'Genoma' | 'Linaje' | 'Tolerancias'>('Rasgos')
   const entity = selected === null ? undefined : world.entities[selected]
+  const tabs = entity && isBlob(entity) ? ['Rasgos', 'Genoma', 'Linaje', 'Tolerancias'] as const : ['Rasgos', 'Genoma', 'Linaje'] as const
+  const activeTab = tab === 'Tolerancias' && !tabs.some((item) => item === tab) ? 'Rasgos' : tab
   const bySpecies = useMemo(() => world.active.filter((id) => world.entities[id].species === entity?.species), [world.active, world.entities, entity?.species])
   const available = bySpecies.length ? bySpecies : world.active
 
@@ -317,20 +345,21 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
           <div className="specimen-title">
             <div>
               <h3>{displayName(world, entity)}</h3>
-              <p>{organismRole(entity)} <span>·</span> {entity.kind === 'fauna' && <>{sexLabels[entity.sex]} <span>·</span> </>}{zones[entity.zone].name}</p>
+              <p>{organismRole(entity)} <span>·</span> {entity.kind === 'fauna' && <>{sexLabels[entity.sex]} <span>·</span> </>}{isBlob(entity) ? blobRegion(entity) : zones[entity.zone].name}</p>
             </div>
             <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
           </div>
           {hasAnatomy(entity) && <button className="button secondary anatomy-open" onClick={onAnatomy}><Bone size={16} /> Explorar anatomía</button>}
           <div className="inspector-tabs" aria-label="Detalles del organismo">
-            {(['Rasgos', 'Genoma', 'Linaje'] as const).map((title) => (
-              <button key={title} className={tab === title ? 'active' : ''} aria-pressed={tab === title} onClick={() => setTab(title)}>{title}</button>
+            {tabs.map((title) => (
+              <button key={title} className={activeTab === title ? 'active' : ''} aria-pressed={activeTab === title} onClick={() => setTab(title)}>{title}</button>
             ))}
           </div>
           <div className="inspector-content">
-            {tab === 'Rasgos' && <Traits world={world} entity={entity} onSelect={onSelect} />}
-            {tab === 'Genoma' && <Genotype key={entity.id} world={world} entity={entity} onSelect={onSelect} onEdit={onEdit} />}
-            {tab === 'Linaje' && <Genealogy world={world} entity={entity} onSelect={onSelect} />}
+            {activeTab === 'Rasgos' && <Traits world={world} entity={entity} onSelect={onSelect} />}
+            {activeTab === 'Genoma' && <Genotype key={entity.id} world={world} entity={entity} onSelect={onSelect} onEdit={onEdit} />}
+            {activeTab === 'Linaje' && <Genealogy world={world} entity={entity} onSelect={onSelect} />}
+            {activeTab === 'Tolerancias' && isBlob(entity) && <Tolerances animal={entity} />}
           </div>
           <label className="inspector-species">
             <span>Explorar especie</span>

@@ -2,7 +2,7 @@ import { RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { boneLength, buildAnatomy, hasAnatomy } from '../simulation/anatomy.ts'
-import type { Anatomy, AxialAnimal } from '../simulation/anatomy.ts'
+import type { Anatomy, AnatomicalAnimal } from '../simulation/anatomy.ts'
 import { individualSize } from '../simulation/scale.ts'
 import { species } from '../simulation/species.ts'
 import { clamp } from '../simulation/terrain.ts'
@@ -96,26 +96,34 @@ function AnatomyViewport({ model, title, camera, layer, selected, reference, onC
   )
 }
 
-export function AnatomyViewer({ world, animal }: { world: World; animal: AxialAnimal }) {
+export function AnatomyViewer({ world, animal }: { world: World; animal: AnatomicalAnimal }) {
+  const blob = animal.species === 'blob'
   const [layer, setLayer] = useState<AnatomyLayer>('xray')
   const [camera, setCamera] = useState(defaultAnatomyCamera)
-  const [selected, setSelected] = useState('sternum')
+  const [selected, setSelected] = useState(blob ? 'hinge' : 'sternum')
   const [comparison, setComparison] = useState('')
-  const primary = buildAnatomy(animal, individualSize(world, animal).lengthM * 100)
+  const [pose, setPose] = useState(0)
+  const primary = buildAnatomy(animal, individualSize(world, animal).lengthM * 100, pose)
 
   const relatives = useMemo(() => {
-    const parents = (animal.parents ?? []).map((id, index) => ({ entity: world.entities[id], label: index === 0 ? 'Madre' : 'Padre' }))
+    const parents = (animal.parents ?? []).map((id, index) => ({ entity: world.entities[id], label: animal.parents?.length === 1 ? 'Progenitor' : index === 0 ? 'Madre' : 'Padre' }))
     const children = Object.values(world.entities).filter((entity) => entity.parents?.includes(animal.id))
       .map((entity) => ({ entity, label: 'Cría' }))
     return [...parents, ...children].flatMap(({ entity, label }) => entity && hasAnatomy(entity) ? [{ animal: entity, label }] : [])
   }, [animal.id, animal.parents, world.entities])
   const relative = relatives.find((entry) => entry.animal.id === Number(comparison))
-  const other = relative && buildAnatomy(relative.animal, individualSize(world, relative.animal).lengthM * 100)
+  const other = relative && buildAnatomy(relative.animal, individualSize(world, relative.animal).lengthM * 100, pose)
   const reference = Math.max(primary.length, other?.length ?? 0)
-  const catalog = new Map([...primary.bones, ...(other?.bones ?? [])].map((bone) => [bone.id, bone]))
-  const current = catalog.get(selected) ?? catalog.get('sternum')!
-  const primaryBone = primary.bones.find((bone) => bone.id === current.id)
-  const comparedBone = other?.bones.find((bone) => bone.id === current.id)
+  const parts = (model: Anatomy) => [...model.bones, ...(model.connectors ?? [])]
+  const primaryParts = parts(primary)
+  const otherParts = other ? parts(other) : []
+  const catalog = new Map([...primaryParts, ...otherParts].map((bone) => [bone.id, bone]))
+  const current = catalog.get(selected) ?? primaryParts[0]
+  const primaryBone = primaryParts.find((bone) => bone.id === current.id)
+  const comparedBone = otherParts.find((bone) => bone.id === current.id)
+  const measurements = blob
+    ? [['Huesos', primary.bones.length, other?.bones.length], ['Articulaciones', 1, 1], ['Ligamentos', 1, 1]]
+    : [['Vértebras del torso', primary.vertebrae, other?.vertebrae], ['Pares de costillas', primary.ribs, other?.ribs], ['Pares de extremidades', primary.limbPairs, other?.limbPairs]]
 
   function selectBone(id: string) {
     setSelected(id)
@@ -149,6 +157,9 @@ export function AnatomyViewer({ world, animal }: { world: World; animal: AxialAn
           <input type="range" min="0.5" max="2.8" step="0.05" value={camera.zoom}
             onChange={(event) => { const zoom = Number(event.target.value); setCamera((view) => ({ ...view, zoom })) }} />
         </label>
+        {blob && <label className="field anatomy-zoom"><span>Flexión de la cola</span>
+          <input type="range" min="-1" max="1" step="0.05" value={pose} onChange={(event) => setPose(Number(event.target.value))} />
+        </label>}
       </div>
       <div className={'anatomy-models' + (other ? ' comparing' : '')}>
         <AnatomyViewport model={primary} title={displayName(world, animal) + ' · ' + entityLabel(animal)} {...{ camera, layer, reference }}
@@ -156,15 +167,13 @@ export function AnatomyViewer({ world, animal }: { world: World; animal: AxialAn
         {relative && other && <AnatomyViewport model={other} title={relative.label + ' · ' + entityLabel(relative.animal)} {...{ camera, layer, reference }}
           selected={current.id} onCamera={setCamera} onSelect={selectBone} />}
       </div>
-      <p className="field-hint anatomy-hint">Arrastra el modelo o usa las flechas para girarlo. Selecciona un hueso para ver su medida y sus genes.</p>
+      <p className="field-hint anatomy-hint">Arrastra el modelo o usa las flechas para girarlo. Selecciona {blob ? 'una estructura' : 'un hueso'} para ver su medida y sus genes.</p>
       <dl className="quick-facts anatomy-facts">
         <div><dt>Torso · largo × ancho</dt><dd>{cm(primary.torsoLength)} × {cm(primary.torsoWidth)}</dd>{other && <dd>{relative?.label} · {cm(other.torsoLength)} × {cm(other.torsoWidth)}</dd>}</div>
-        <div><dt>Vértebras del torso</dt><dd>{primary.vertebrae}</dd>{other && <dd>{relative?.label} · {other.vertebrae}</dd>}</div>
-        <div><dt>Pares de costillas</dt><dd>{primary.ribs}</dd>{other && <dd>{relative?.label} · {other.ribs}</dd>}</div>
-        <div><dt>Pares de extremidades</dt><dd>{primary.limbPairs}</dd>{other && <dd>{relative?.label} · {other.limbPairs}</dd>}</div>
+        {measurements.map(([label, value, compared]) => <div key={label}><dt>{label}</dt><dd>{value}</dd>{other && <dd>{relative?.label} · {compared}</dd>}</div>)}
       </dl>
       <div className="anatomy-bone">
-        <label className="field"><span>Hueso seleccionado</span>
+        <label className="field"><span>{blob ? 'Estructura seleccionada' : 'Hueso seleccionado'}</span>
           <select value={current.id} onChange={(event) => selectBone(event.target.value)}>
             {Object.entries(regions).map(([region, label]) => (
               <optgroup key={region} label={label}>
@@ -177,7 +186,7 @@ export function AnatomyViewer({ world, animal }: { world: World; animal: AxialAn
         <p className="field-hint">{entityLabel(animal)} · {primaryBone ? cm(boneLength(primaryBone)) : 'Sin equivalente'}
           {other && <> · {relative?.label} · {comparedBone ? cm(boneLength(comparedBone)) : 'Sin equivalente'}</>}
         </p>
-        <p className="field-hint"><strong>Genes asociados</strong> · {current.loci.map((locus) => species.axial.genes[locus]).join(' · ')}</p>
+        <p className="field-hint"><strong>Genes asociados</strong> · {current.loci.map((locus) => species[animal.species].genes[locus]).join(' · ')}</p>
       </div>
     </section>
   )

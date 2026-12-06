@@ -7,6 +7,7 @@ import type { Entity, World } from './world.ts'
 
 // Referencias de diseño para individuos adultos de las especies ficticias.
 export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> = {
+  blob: { massKg: 0.018, lengthM: 0.08 },
   crawler: { massKg: 0.075, lengthM: 0.13 },
   swimmer: { massKg: 0.039, lengthM: 0.10 },
   axial: { massKg: 0.024, lengthM: 0.10 },

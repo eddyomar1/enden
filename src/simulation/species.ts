@@ -1,8 +1,8 @@
 import type { Habitat } from './terrain.ts'
 
 export type BasalId = 'crawler' | 'swimmer' | 'axial'
-export type Scenario = 'evolution' | 'classic'
-export type FaunaId = BasalId | 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
+export type Scenario = 'primordial' | 'evolution' | 'classic'
+export type FaunaId = BasalId | 'blob' | 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
 export type FloraId = 'heather' | 'fern' | 'eelgrass' | 'kelp' | 'seaflower'
 export type SpeciesId = FaunaId | FloraId
 export type Chromosome = number[]
@@ -23,7 +23,7 @@ type Common = {
 
 export type GrazingDiet = { mode: 'herbivore'; preferred: FloraId; bite: number; nutrition: number }
 export type HuntingDiet = { mode: 'carnivore'; prey: readonly FaunaId[] }
-type Fauna = Common & { kind: 'fauna'; movement: { kmPerHour: number; hoursPerDay: number }; diet: GrazingDiet | HuntingDiet }
+type Fauna = Common & { kind: 'fauna'; movement: { kmPerHour: number; hoursPerDay: number }; diet: GrazingDiet | HuntingDiet | { mode: 'absorption' } }
 type Flora = Common & { kind: 'flora'; facilitator: FaunaId } & (
   { habitat: 'land' } | { habitat: 'sea'; depth: { min: number; max: number } }
 )
@@ -101,6 +101,18 @@ export function isBasal(id: SpeciesId): id is BasalId {
 }
 
 export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
+  blob: {
+    name: 'Blob', kind: 'fauna', habitat: 'sea', color: '#8ce7c5', maturity: 8, lifespan: 158,
+    movement: { kmPerHour: 0.16, hoursPerDay: 3.6 }, diet: { mode: 'absorption' },
+    breedingInterval: 18, fertility: 0.38, baseline: [0.48, 0.52, 0.54, 0.50], observedGene: 1,
+    genes: ['Torso', 'Cola', 'Absorción', 'Flexión'],
+    descriptions: [
+      'Cambia el volumen del torso y la masa del Blob.',
+      'Alarga la cola articulada y modifica la velocidad de nado.',
+      'Cambia cuánta energía obtiene al absorber nutrientes.',
+      'Cambia el ángulo del único pivote que mueve la cola.',
+    ],
+  },
   crawler: {
     name: 'Reptante ancestral', kind: 'fauna', habitat: 'land', color: '#dce49a', maturity: 10, lifespan: 77,
     movement: { kmPerHour: 0.7, hoursPerDay: 2 }, diet: { mode: 'herbivore', preferred: 'fern', bite: 0.052, nutrition: 173 },
@@ -214,8 +226,8 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
 
 export const speciesIds = Object.keys(species) as SpeciesId[]
 export const evolutionSpecies = speciesIds.filter((id) => isBasal(id) || species[id].kind === 'flora')
-export const classicSpecies = speciesIds.filter((id) => !isBasal(id))
-export const scenarioSpecies: Record<Scenario, SpeciesId[]> = { evolution: evolutionSpecies, classic: classicSpecies }
+export const classicSpecies = speciesIds.filter((id) => !isBasal(id) && id !== 'blob')
+export const scenarioSpecies: Record<Scenario, SpeciesId[]> = { primordial: ['blob'], evolution: evolutionSpecies, classic: classicSpecies }
 export const habitatLabels: Record<Habitat, string> = { land: 'Tierra', sea: 'Mar' }
 
 export function isFauna(id: SpeciesId): id is FaunaId {

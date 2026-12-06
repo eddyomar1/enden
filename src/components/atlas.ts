@@ -1,7 +1,9 @@
 import { compoundOf, moistureAt } from '../simulation/world.ts'
 import type { World } from '../simulation/world.ts'
+import { destinationAt } from '../simulation/geography.ts'
+import { elements, patchStrength, primordialPatches } from '../simulation/blob.ts'
 import {
-  crossing, crossingY, foundingRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
+  crossing, crossingY, foundingRegion, longitudeDelta, PRIMORDIAL_RADIUS_KM, soupRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
 } from '../simulation/terrain.ts'
 import type { Point } from '../simulation/terrain.ts'
 
@@ -9,6 +11,7 @@ export type Layer = 'terrain' | 'moisture' | 'chemistry'
 export type Camera = { center: Point; scale: number }
 const centerOfMap = { x: foundingRegion.x, y: foundingRegion.y }
 export const fitCamera: Camera = { center: centerOfMap, scale: 1 }
+export const primordialCamera: Camera = { center: soupRegion, scale: 1.35 }
 type RGB = [number, number, number]
 
 const landPalette: [number, RGB][] = [
@@ -23,6 +26,7 @@ const seaPalette: [number, RGB][] = [
 const bathymetry = [-0.47, -0.35, -0.26, -0.195, -0.14, -0.10, -0.066, -0.040, -0.017]
 const oceanMargin = { x: 200, y: 102 }
 let cachedAtlas: HTMLCanvasElement | undefined
+let primordialAtlas: HTMLCanvasElement | undefined
 
 function texture(x: number, y: number) {
   let value = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263)
@@ -161,9 +165,70 @@ function drawCrossing(ctx: CanvasRenderingContext2D, world: World) {
   ctx.restore()
 }
 
+function getPrimordialAtlas() {
+  if (primordialAtlas) return primordialAtlas
+  const canvas = document.createElement('canvas')
+  canvas.width = WORLD_WIDTH
+  canvas.height = WORLD_HEIGHT
+  const ctx = canvas.getContext('2d')!
+  const pixels = ctx.createImageData(WORLD_WIDTH, WORLD_HEIGHT)
+  for (let y = 0; y < WORLD_HEIGHT; y++) {
+    const latitude = y / WORLD_HEIGHT * Math.PI * 2
+    for (let x = 0; x < WORLD_WIDTH; x++) {
+      const longitude = x / WORLD_WIDTH * Math.PI * 2
+      const bank = Math.sin(2 * longitude + latitude * 1.3) * 0.40
+        + Math.sin(5 * longitude - latitude * 2.2) * 0.17 + Math.sin(latitude * 5 - 7 * longitude) * 0.11
+      const ridges = Math.sin(23 * longitude + latitude * 17 + bank * 4.5) * 0.017
+      const mottling = (texture(x, y) - 0.5) * 0.06
+      const shelf = Math.pow(Math.max(0, 0.46 + bank + ridges + mottling), 1.25)
+      const i = (y * WORLD_WIDTH + x) * 4
+      pixels.data[i] = 12 + shelf * 36
+      pixels.data[i + 1] = 28 + shelf * 77
+      pixels.data[i + 2] = 43 + shelf * 75
+      pixels.data[i + 3] = 255
+    }
+  }
+  ctx.putImageData(pixels, 0, 0)
+  primordialAtlas = canvas
+  return canvas
+}
+
+const patchOutlines = primordialPatches.map((patch) => Array.from({ length: 48 }, (_, index) =>
+  destinationAt(patch, index / 48 * Math.PI * 2, patch.radiusKm, PRIMORDIAL_RADIUS_KM)))
+
+function drawPrimordial(ctx: CanvasRenderingContext2D, day: number, layer: Layer) {
+  ctx.drawImage(getPrimordialAtlas(), 0, 0)
+  for (const [index, patch] of primordialPatches.entries()) {
+    const strength = patchStrength(patch, day)
+    if (!strength) continue
+    const outline = patchOutlines[index]
+    for (const offset of [-WORLD_WIDTH, 0, WORLD_WIDTH]) {
+      ctx.beginPath()
+      outline.forEach((point, vertex) => {
+        const x = patch.x + offset + longitudeDelta(patch.x, point.x)
+        if (vertex === 0) ctx.moveTo(x, point.y)
+        else ctx.lineTo(x, point.y)
+      })
+      ctx.closePath()
+      ctx.fillStyle = elements[patch.element].color
+      ctx.globalAlpha = strength * (layer === 'chemistry' ? 0.34 : 0.14)
+      ctx.fill()
+      ctx.strokeStyle = elements[patch.element].color
+      ctx.lineWidth = 1.15
+      ctx.globalAlpha = strength * (layer === 'chemistry' ? 0.73 : 0.35)
+      ctx.stroke()
+    }
+  }
+  ctx.globalAlpha = 1
+}
+
 export function surfaceTexture(world: World, layer: Layer, canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+  if (world.scenario === 'primordial') {
+    drawPrimordial(ctx, world.day, layer)
+    return
+  }
   ctx.drawImage(getAtlas(), oceanMargin.x, oceanMargin.y, WORLD_WIDTH, WORLD_HEIGHT, 0, 0, WORLD_WIDTH, WORLD_HEIGHT)
   zoneBoundaries(ctx, world, layer)
   drawCrossing(ctx, world)

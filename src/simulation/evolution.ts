@@ -85,7 +85,7 @@ export function reproductiveGroups(animals: Animal[]) {
     for (let second = first + 1; second < animals.length; second++) {
       const a = root(first)
       const b = root(second)
-      if (a === b || animals[first].sex === animals[second].sex) continue
+      if (a === b || animals[first].sex === animals[second].sex || animals[first].sex === 'asexual' || animals[second].sex === 'asexual') continue
       const distance = geneticDistance(animals[first], animals[second])
       if (distance !== null && distance < isolationDistance) parents[b] = a
     }

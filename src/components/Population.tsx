@@ -9,6 +9,7 @@ import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
 import { adultSize, formatLength, formatMass } from '../simulation/scale.ts'
 import { percent } from './Inspector.tsx'
+import { soupEndDay, soupNutrients } from '../simulation/blob.ts'
 
 type ZoneFilter = 'all' | ZoneId
 type Metric = keyof Reading
@@ -150,6 +151,7 @@ function EvolvedPopulations({ world, inspect }: Pick<Props, 'world' | 'inspect'>
 }
 
 export function Populations({ world, selectedSpecies, onSpecies, inspect, introduce, notice }: Props) {
+  const primordial = world.scenario === 'primordial'
   const [zone, setZone] = useState<ZoneFilter>('all')
   const [metric, setMetric] = useState<Metric>('count')
   const [historicalDay, setHistoricalDay] = useState<number | null>(null)
@@ -171,10 +173,11 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
     const entity = world.entities[id]
     return entity.species === selectedSpecies && (zone === 'all' || zone === entity.zone)
   }), [world.active, world.entities, selectedSpecies, zone])
-  const females = organisms.filter((id) => {
+  const sexes = { female: 0, male: 0, asexual: 0 }
+  for (const id of organisms) {
     const entity = world.entities[id]
-    return entity.kind === 'fauna' && entity.sex === 'female'
-  }).length
+    if (entity.kind === 'fauna') sexes[entity.sex]++
+  }
 
   function release(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -194,12 +197,12 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
       <section className="panel data-panel">
         <div className="sub-panel-head">
           <div className="panel-title"><ChartNoAxesCombined size={18} /><h2>{world.scenario === 'evolution' ? 'Poblaciones por origen' : 'Evolución de las poblaciones'}</h2></div>
-          <label className="field compact"><span>Zona</span>
+          {!primordial && <label className="field compact"><span>Zona</span>
             <select aria-label="Zona de la gráfica" value={zone} onChange={(event) => changeZone(event.target.value as ZoneFilter)}>
               <option value="all">Todo el planeta</option>
               {zoneIds.map((id) => <option key={id} value={id}>{zones[id].name}</option>)}
             </select>
-          </label>
+          </label>}
         </div>
         <div className="data-content">
           <div className="population-chart-controls">
@@ -235,6 +238,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             {activeMetric === 'trait' && (species[selectedSpecies].name + ' · ' + species[selectedSpecies].genes[species[selectedSpecies].observedGene] + ' en promedio.')}
             {activeMetric === 'compound' && 'Concentración media en el brezo y carga acumulada en los herbívoros terrestres.'}
           </p>
+          {primordial && <p className="field-hint">Nutrientes de la Sopa el día {sample.day} · {percent(soupNutrients(sample.day))}. Se agotan por completo el día {soupEndDay}.</p>}
         </div>
       </section>
       <aside className="panel data-panel">
@@ -245,7 +249,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           <dl className="quick-facts population-size"><div><dt>{isBasal(selectedSpecies) ? 'Masa ancestral de referencia' : 'Masa promedio adulta'}</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>{isBasal(selectedSpecies) ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
           {species[selectedSpecies].kind === 'fauna' && (
-            <p className="field-hint">{females} {females === 1 ? 'hembra' : 'hembras'} · {organisms.length - females} {organisms.length - females === 1 ? 'macho' : 'machos'}</p>
+            <p className="field-hint">{sexes.female} {sexes.female === 1 ? 'hembra' : 'hembras'} · {sexes.male} {sexes.male === 1 ? 'macho' : 'machos'}{primordial && ` · ${sexes.asexual} ${sexes.asexual === 1 ? 'asexual' : 'asexuales'}`}</p>
           )}
           {organisms.length ? (
             <div className="organism-list" aria-label="Organismos vivos">
@@ -259,7 +263,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
               })}
             </div>
           ) : <p className="small-empty">No quedan individuos vivos en esta zona.</p>}
-          <form className="release-form" onSubmit={release}>
+          {!primordial && <form className="release-form" onSubmit={release}>
             <div className="panel-title"><Leaf size={16} /><h3>Introducir fundadores</h3></div>
             <div className="release-fields">
               <label className="field"><span>Zona</span>
@@ -273,7 +277,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             </div>
             <button className="button primary" type="submit"><Plus size={16} /> Introducir</button>
             {notice && <p className="field-hint" role="status">{notice}</p>}
-          </form>
+          </form>}
         </div>
       </aside>
     </div>

@@ -1,12 +1,13 @@
 import { phenotype } from './evolution.ts'
-import { gene } from './world.ts'
-import type { Animal, Entity } from './world.ts'
+import { gene, isBlob } from './world.ts'
+import type { Animal, BlobAnimal, Entity } from './world.ts'
 
 export type Point3 = { x: number; y: number; z: number }
 export type BoneRegion = 'head' | 'torso' | 'limbs' | 'tail'
-export type Bone = { id: string; name: string; region: BoneRegion; points: Point3[]; radius: number; loci: number[] }
+export type Bone = { id: string; name: string; region: BoneRegion; points: Point3[]; radius: number; loci: number[]; tissue?: 'joint' | 'ligament' }
 export type SkinSection = { center: Point3; breadth: number; height: number }
 export type AxialAnimal = Animal & { species: 'axial' }
+export type AnatomicalAnimal = AxialAnimal | BlobAnimal
 export type Anatomy = {
   length: number
   torsoLength: number
@@ -16,13 +17,14 @@ export type Anatomy = {
   limbPairs: number
   color: string
   bones: Bone[]
+  connectors?: Bone[]
   skin: SkinSection[]
 }
 
 const point = (x: number, y = 0, z = 0): Point3 => ({ x, y, z })
 
-export function hasAnatomy(entity: Entity): entity is AxialAnimal {
-  return entity.kind === 'fauna' && entity.species === 'axial'
+export function hasAnatomy(entity: Entity): entity is AnatomicalAnimal {
+  return isBlob(entity) || (entity.kind === 'fauna' && entity.species === 'axial')
 }
 
 export function boneLength({ points }: Bone) {
@@ -32,7 +34,41 @@ export function boneLength({ points }: Bone) {
   }, 0)
 }
 
-export function buildAnatomy(animal: AxialAnimal, length: number): Anatomy {
+function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy {
+  const torso = gene(animal, 0)
+  const tail = gene(animal, 1)
+  const angle = pose * (0.28 + gene(animal, 3) * 0.82)
+  const tailLength = length * (0.27 + tail * 0.22)
+  const hinge = -length / 2 + tailLength
+  const width = length * (0.17 + torso * 0.15)
+  const height = width * 0.67
+  const radius = length * (0.018 + torso * 0.018)
+  const tailPoint = (t: number, z = 0) => point(hinge - tailLength * t * Math.cos(angle), tailLength * t * Math.sin(angle), z)
+  const bones: Bone[] = [
+    { id: 'core', name: 'Hueso del torso', region: 'torso', points: [point(hinge, 0, 0), point(length * 0.30, 0, height * 0.10)], radius, loci: [0] },
+    { id: 'rudder', name: 'Hueso de la cola', region: 'tail', points: [tailPoint(0), tailPoint(0.89)], radius: radius * 0.66, loci: [1, 3] },
+  ]
+  const connectors: Bone[] = [
+    { id: 'hinge', name: 'Articulación caudal', region: 'tail', points: [point(hinge, 0, -radius * 0.25), point(hinge, 0, radius * 0.25)], radius: radius * 1.36, loci: [3], tissue: 'joint' },
+    { id: 'spring', name: 'Ligamento elástico', region: 'tail', points: [point(hinge + length * 0.13, width * 0.12, height * 0.20), point(hinge, width * 0.10, height * 0.24), tailPoint(0.36, height * 0.16)], radius: radius * 0.28, loci: [1, 3], tissue: 'ligament' },
+  ]
+  const skin: SkinSection[] = [
+    { center: tailPoint(1), breadth: 0, height: 0 },
+    { center: tailPoint(0.77), breadth: width * 0.42, height: height * 0.18 },
+    { center: tailPoint(0.43), breadth: width * 0.24, height: height * 0.22 },
+    { center: tailPoint(0), breadth: width * 0.21, height: height * 0.33 },
+    { center: point(hinge + length * 0.10), breadth: width * 0.76, height: height * 0.82 },
+    { center: point(length * 0.13), breadth: width, height },
+    { center: point(length * 0.30), breadth: width * 0.89, height: height * 0.86 },
+    { center: point(length * 0.43), breadth: width * 0.56, height: height * 0.59 },
+    { center: point(length / 2), breadth: 0, height: 0 },
+  ]
+  return { length, torsoLength: length - tailLength, torsoWidth: width * 2, vertebrae: 0, ribs: 0, limbPairs: 0,
+    color: `hsl(${148 + gene(animal, 2) * 32} 55% 64%)`, bones, connectors, skin }
+}
+
+export function buildAnatomy(animal: AnatomicalAnimal, length: number, pose = 0): Anatomy {
+  if (isBlob(animal)) return blobAnatomy(animal, length, pose)
   const form = phenotype(animal)
   const segmentation = gene(animal, 10)
   const thorax = gene(animal, 11)

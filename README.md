@@ -1,6 +1,14 @@
-# Enden
+# Enden 1.5
 
-Enden es un simulador de evolución en un planeta de 500.000 km² con tres islas continentales, Bruma, Junco y Nácar. Puedes girar el globo, acercarte a una zona y seguir organismos individuales. La partida **Orígenes** empieza con criaturas sencillas y permite observar cómo se separan sus descendientes en especies.
+Enden es un simulador de evolución que se ejecuta en el navegador. En **Enden 1.5**, puedes girar un planeta oceánico 3D de 30.000 km², acercarte a sus regiones y seguir individualmente a los Blobs. En **Guía de campo → Nuevo mundo** puedes elegir también los escenarios anteriores, Orígenes y Archipiélago clásico, en el planeta de 500.000 km².
+
+## La Sopa
+
+La simulación comienza con 20 Blobs en la Sopa: 5 hembras, 5 machos y 10 asexuales. El Blob usa dos huesos, una articulación y un ligamento para agitar la cola. En **Explorar anatomía** puedes girar el modelo, flexionar la cola y comparar un ejemplar con sus familiares. El genoma modifica las proporciones del cuerpo y la flexión que influye en su desplazamiento.
+
+La reserva inicial disminuye con el tiempo y llega a cero al comenzar el día 100. El biofilm de otras regiones es una fuente de alimento distinta. La capa **Elementos** muestra los bancos de biofilm, las llanuras salinas y las surgencias. Cada nacimiento descuenta energía a sus progenitores como porcentaje de la capacidad máxima: 10 % a la hembra, 40 % al macho o 60 % al progenitor asexual.
+
+Cada Blob tiene una tolerancia separada para cada tipo de contacto del escenario, incluido el contacto con otros Blobs. Para un elemento sin tolerancia heredada, el primer contacto establece un valor de 0 o 1 según la semilla. Cada día adicional de contacto suma 0,25 hasta un máximo de 1. La fracción de daño que recibe el organismo es `1 − tolerancia`. Las crías sexuales heredan el promedio entre ambos progenitores por elemento. Si solo uno tuvo contacto, el valor del otro es su predisposición inicial de 0 o 1. Las crías asexuales heredan la tolerancia de su único progenitor. Los días de contacto cuentan por individuo y se consultan en **Tolerancias**.
 
 ## Orígenes
 
@@ -63,7 +71,7 @@ La compilación genera un sitio estático en `dist/` con rutas relativas, apto p
 
 Cada especie tiene una masa y un tamaño promedio adultos de referencia. La ficha también estima la masa y el tamaño del individuo a partir de su crecimiento, su biomasa o su constitución. La opción **Tamaño real** dibuja los cuerpos en proporción al planeta. A gran distancia puedes activar los marcadores ampliados para localizar individuos.
 
-La partida empieza en el día 0. En el escenario clásico, las trece especies fundadoras ocupan un radio de 48 km en la Costa de Bruma. Las poblaciones se dispersan a medida que los animales exploran o buscan alimento y las plantas producen descendencia. Su estado vive en la memoria de la pestaña. Al recargar se inicia Orígenes con la semilla predeterminada. El modelo representa la química mediante concentraciones y reglas abstractas.
+La partida empieza en el día 0. En el escenario clásico, las trece especies fundadoras ocupan un radio de 48 km en la Costa de Bruma. Las poblaciones se dispersan a medida que los animales exploran o buscan alimento y las plantas producen descendencia. Su estado vive en la memoria de la pestaña. Al recargar se inicia Enden 1.5 con la semilla predeterminada. El modelo representa la química mediante concentraciones y reglas abstractas.
 
 ## Movimiento
 

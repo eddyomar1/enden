@@ -8,9 +8,11 @@ import { classicSpecies, species, speciesIds } from '../.test-build/species.js'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype, reproductiveGroups } from '../.test-build/evolution.js'
 import { boneLength, buildAnatomy, hasAnatomy } from '../.test-build/anatomy.js'
 import { adultSize, individualSize, PLANET_RADIUS_KM } from '../.test-build/scale.js'
-import { applyUpdate, reduce, updateFrom } from '../.test-build/lab.js'
+import { applyUpdate, createLab, reduce, updateFrom } from '../.test-build/lab.js'
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
 import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, zones } from '../.test-build/terrain.js'
+import { PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
+import { blobRegion, breedingCosts, createPhysiology, expose, inheritTolerance, soupNutrients } from '../.test-build/blob.js'
 
 const createWorld = (seed) => createScenario(seed, 'classic')
 
@@ -368,4 +370,75 @@ test('el Axial desarrolla un esqueleto a escala a partir de alelos heredados y m
     })
   }
   assert(mutations > 0 && mutations < juveniles.length * 12 * 0.2)
+})
+
+test('Enden 1.5 abre en la Sopa con veinte Blobs y la reserva se agota el día 100', () => {
+  const { world } = createLab()
+  assert.equal(world.scenario, 'primordial')
+  assert.equal(PRIMORDIAL_AREA_KM2, 30_000)
+  assert(Math.abs(4 * Math.PI * PRIMORDIAL_RADIUS_KM ** 2 - PRIMORDIAL_AREA_KM2) < 1e-9)
+  const founders = world.active.map((id) => world.entities[id])
+  assert.equal(founders.length, 20)
+  assert(founders.every((blob) => blob.species === 'blob' && blobRegion(blob) === 'Sopa'))
+  assert.deepEqual(['female', 'male', 'asexual'].map((mode) => founders.filter((blob) => blob.sex === mode).length), [5, 5, 10])
+  const model = buildAnatomy(founders[0], 8)
+  assert.equal(model.bones.length, 2)
+  assert.deepEqual(model.connectors.map((entry) => entry.tissue), ['joint', 'ligament'])
+  assert.notDeepEqual(model.bones[1].points, buildAnatomy(founders[0], 8, 1).bones[1].points)
+  const firstDay = advanceWorld(world, 1)
+  for (const founder of founders) {
+    const moved = firstDay.entities[founder.id]
+    assert(Math.abs(distanceKm(founder, moved, PRIMORDIAL_RADIUS_KM) - moved.traveledTodayKm) < 1e-8)
+  }
+  assert(soupNutrients(99) > 0)
+  assert.equal(soupNutrients(100), 0)
+  assert.equal(soupNutrients(120), 0)
+  const after = advanceWorld(world, 105)
+  assert(after.active.some((id) => after.entities[id].physiology.tolerances.biofilm))
+  assert(after.interventions.some((entry) => entry.day === 100 && /agotaron/.test(entry.text)))
+  assert(Object.values(after.entities).every((entity) => (entity.physiology.tolerances.soup?.lastDay ?? -1) < 100))
+})
+
+test('la tolerancia es individual, sube una vez por día de contacto y reduce el daño', () => {
+  const outcomes = Array.from({ length: 32 }, (_, index) => expose(createPhysiology(42, index + 1), 'salt', 1, 8))
+  assert.deepEqual([...new Set(outcomes.map((entry) => entry.physiology.tolerances.salt.value))].sort(), [0, 1])
+  const first = outcomes.find((entry) => entry.damage === 8)
+  assert.equal(expose(first.physiology, 'salt', 1, 8).physiology, first.physiology)
+  const later = expose(first.physiology, 'salt', 4, 8)
+  assert.deepEqual(later.physiology.tolerances.salt, { value: 0.25, days: 2, lastDay: 4, lastDamage: 6 })
+  const immune = outcomes.find((entry) => entry.damage === 0)
+  const child = inheritTolerance(createPhysiology(42, 99), later.physiology, immune.physiology)
+  assert.deepEqual(child.tolerances.salt, { value: 0.625, days: 0, lastDay: null, lastDamage: 0 })
+  assert.equal(expose(child, 'salt', 7, 8).damage, 3)
+  assert.equal(inheritTolerance(child, later.physiology).tolerances.salt.value, 0.25)
+  assert.equal(child.tolerances.vent, undefined)
+})
+
+test('cada nacimiento descuenta el coste correcto de ambos sexos o del progenitor asexual', () => {
+  const { world } = createLab()
+  const adults = ['female', 'male', 'asexual'].map((sex, index) => {
+    const adult = Object.values(world.entities).find((entry) => entry.sex === sex)
+    const salt = { value: (index + 1) / 4, days: 0, lastDay: null, lastDamage: 0 }
+    return { ...adult, x: soupRegion.x, y: soupRegion.y, energy: 100, lastReproduced: -19,
+      physiology: { ...adult.physiology, tolerances: { salt } } }
+  })
+  const active = adults.map((entry) => entry.id)
+  const entities = (cooldown) => Object.fromEntries(adults.map((entry) => [entry.id, { ...entry, lastReproduced: cooldown }]))
+  let checked = false
+  for (let rng = 1; rng < 120; rng++) {
+    const experiment = advanceWorld({ ...world, active, entities: entities(-19), rng }, 1)
+    if (experiment.nextId !== world.nextId + 2) continue
+    const control = advanceWorld({ ...world, active, entities: entities(0), rng }, 1)
+    for (const adult of adults) assert(Math.abs(control.entities[adult.id].energy - experiment.entities[adult.id].energy - breedingCosts[adult.sex]) < 1e-9)
+    const children = experiment.active.map((id) => experiment.entities[id]).filter((entry) => entry.parents)
+    const sexual = children.find((entry) => entry.parents.length === 2)
+    const clonal = children.find((entry) => entry.parents.length === 1)
+    assert.deepEqual(sexual.parents, active.slice(0, 2))
+    assert.equal(sexual.physiology.tolerances.salt.value, 0.375)
+    assert.equal(clonal.sex, 'asexual')
+    assert.equal(clonal.physiology.tolerances.salt.value, 0.75)
+    checked = true
+    break
+  }
+  assert(checked)
 })

@@ -45,8 +45,9 @@ type EnvironmentProps = {
 }
 
 export function Environment({ world, apply, connect }: EnvironmentProps) {
-  const [zone, setZone] = useState<ZoneId>('valley')
-  const [draft, setDraft] = useState(world.climate.valley)
+  const primordial = world.scenario === 'primordial'
+  const [zone, setZone] = useState<ZoneId>(primordial ? 'ocean' : 'valley')
+  const [draft, setDraft] = useState(world.climate[zone])
   const [mutation, setMutation] = useState(world.mutationRate)
   const [feedback, setFeedback] = useState('')
   const marine = zone === 'ocean'
@@ -70,9 +71,9 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
 
   return (
     <>
-      <div className="zone-tabs segmented" aria-label="Zona del archipiélago">
+      {!primordial && <div className="zone-tabs segmented" aria-label="Zona del archipiélago">
         {zoneIds.map((id) => <button key={id} type="button" aria-pressed={zone === id} onClick={() => pick(id)}>{zones[id].name}</button>)}
-      </div>
+      </div>}
       <form className="environment-form" onSubmit={submit}>
         {!marine && <label className="slider-field">
           <span><CloudRain size={17} /> Lluvia <strong>{draft.rain} %</strong></span>
@@ -87,7 +88,7 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
           <button className="quiet-button" type="button" onClick={() => change({ rain: zones[zone].rain, temperature: zones[zone].temperature })}>Restaurar clima <RotateCcw size={13} /></button>
         </div>
         {marine ? (
-          <p className="field-hint">La temperatura del mar afecta el crecimiento de las plantas y el gasto de energía de los animales marinos.</p>
+          <p className="field-hint">{primordial ? 'La temperatura del agua afecta el gasto de energía de los Blobs.' : 'La temperatura del mar afecta el crecimiento de las plantas y el gasto de energía de los animales marinos.'}</p>
         ) : <p className="field-hint">Humedad actual en {zones[zone].name} · {percent(moistureAt(world, zone))}</p>}
         <label className="slider-field mutation-slider">
           <span><FlaskConical size={17} /> Mutación por alelo <strong>{Math.round(mutation * 1000) / 10} %</strong></span>
@@ -101,13 +102,13 @@ export function Environment({ world, apply, connect }: EnvironmentProps) {
           {feedback && <span className="field-hint" role="status">{feedback}</span>}
         </div>
       </form>
-      <div className="crossing-control">
+      {!primordial && <div className="crossing-control">
         <Route size={20} />
         <div><strong>Paso del bajío</strong><small>Conecta Bruma con Junco para la fauna terrestre.</small></div>
         <button className="button secondary" type="button" aria-pressed={world.crossingOpen} onClick={() => connect(!world.crossingOpen)}>
           {world.crossingOpen ? 'Cerrar paso' : 'Abrir paso'}
         </button>
-      </div>
+      </div>}
     </>
   )
 }
@@ -144,10 +145,11 @@ export function Experiment({ world, reference, forkDay, onFork, onDiscard, onAdv
           {scenarioSpecies[world.scenario].map((id) => (
             <tr key={id}><th scope="row"><i className={'legend-dot ' + species[id].kind} style={{ background: species[id].color }} />{species[id].name}</th><td>{baseline[id].count}</td><td>{current[id].count}</td></tr>
           ))}
-          {world.scenario === 'evolution' ? (
+          {world.scenario === 'evolution' && (
             <tr><th scope="row">Grupos reproductivos registrados con población viva</th><td>{Object.keys(reference.history.at(-1)!.lineages).length}</td><td>{Object.keys(world.history.at(-1)!.lineages).length}</td></tr>
-          ) : <tr><th scope="row">Tolerancia media del ciervo</th><td>{traitLabel(baseline.deer.trait, baseline.deer.count)}</td><td>{traitLabel(current.deer.trait, current.deer.count)}</td></tr>}
-          <tr><th scope="row">Compuesto medio del brezo</th><td>{traitLabel(baseline.heather.compound, baseline.heather.count)}</td><td>{traitLabel(current.heather.compound, current.heather.count)}</td></tr>
+          )}
+          {world.scenario === 'classic' && <tr><th scope="row">Tolerancia media del ciervo</th><td>{traitLabel(baseline.deer.trait, baseline.deer.count)}</td><td>{traitLabel(current.deer.trait, current.deer.count)}</td></tr>}
+          {world.scenario !== 'primordial' && <tr><th scope="row">Compuesto medio del brezo</th><td>{traitLabel(baseline.heather.compound, baseline.heather.count)}</td><td>{traitLabel(current.heather.compound, current.heather.count)}</td></tr>}
         </tbody>
       </table>
       <div className="form-actions experiment-actions">
@@ -159,13 +161,18 @@ export function Experiment({ world, reference, forkDay, onFork, onDiscard, onAdv
   )
 }
 
-export function Guide({ reset }: { reset: () => void }) {
+export function Guide({ scenario, reset }: { scenario: Scenario; reset: () => void }) {
   return (
     <>
       <ol className="guide-steps">
+        {scenario === 'primordial' ? <>
+          <li><Sprout size={22} /><div><strong>Sal de la Sopa</strong><p>Los Blobs buscan nutrientes por su cuenta. La reserva inicial se agota el día 100. La capa Elementos señala dónde hay biofilm, sales y surgencias.</p></div></li>
+          <li><FlaskConical size={22} /><div><strong>Observa un Blob</strong><p>Abre Tolerancias para ver qué contactos le hacen daño y Explorar anatomía para mover su única articulación.</p></div></li>
+        </> : <>
         <li><Sprout size={22} /><div><strong>Sigue un linaje</strong><p>En Genoma puedes comparar dos criaturas ancestrales o sus descendientes. En Poblaciones aparecen las especies separadas por incompatibilidad reproductiva.</p></div></li>
         <li><FlaskConical size={22} /><div><strong>Explora un esqueleto</strong><p>Abre un Axial de Nácar desde Poblaciones y elige Explorar anatomía. Gira el modelo, selecciona huesos y compara familiares a la misma escala.</p></div></li>
         <li><SlidersHorizontal size={22} /><div><strong>Cambia una condición</strong><p>En Entorno puedes ajustar la lluvia de una zona o abrir el paso entre islas. Usa la capa Química para ver dónde se concentra el compuesto del brezo.</p></div></li>
+        </>}
         <li><GitFork size={22} /><div><strong>Compara dos futuros</strong><p>Crea una rama antes de intervenir. Acelera el tiempo y compara el experimento con la referencia en el mismo día.</p></div></li>
       </ol>
       <div className="guide-footer">
@@ -194,7 +201,8 @@ export function Restart({ seed, scenario, onReset }: { seed: number; scenario: S
     <form className="reset-form" onSubmit={submit}>
       <p className="dialog-intro">Un mundo nuevo sustituye la partida y la referencia actuales. La misma semilla reproduce las condiciones iniciales.</p>
       <label className="field"><span>Escenario</span>
-        <select value={mode} onChange={(event) => setMode(event.target.value === 'classic' ? 'classic' : 'evolution')}>
+        <select value={mode} onChange={(event) => setMode(event.target.value as Scenario)}>
+          <option value="primordial">Enden 1.5 · La Sopa</option>
           <option value="evolution">Orígenes · evolución desde criaturas simples</option>
           <option value="classic">Archipiélago clásico</option>
         </select>

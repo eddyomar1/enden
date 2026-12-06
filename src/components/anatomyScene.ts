@@ -43,7 +43,7 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
     }
   }
 
-  const projected: ProjectedBone[] = anatomy.bones.map((bone) => ({ bone, points: bone.points.map(project) }))
+  const projected: ProjectedBone[] = [...anatomy.bones, ...(anatomy.connectors ?? [])].map((bone) => ({ bone, points: bone.points.map(project) }))
   const opacity = ctx.globalAlpha
   ctx.save()
   ctx.lineCap = 'round'
@@ -98,7 +98,10 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
       const diameter = Math.max(1.25, bone.radius * scale * 2)
       stroke(ctx, points, marked ? '#455d34' : '#696756', diameter + (marked ? 4 : 1.3))
       const light = depthOf(points) / Math.max(1, anatomy.torsoWidth)
-      stroke(ctx, points, marked ? '#dfffaa' : light > 0 ? '#ebdfba' : '#b9af93', diameter)
+      const color = bone.tissue === 'joint' ? '#91c8ec' : bone.tissue === 'ligament' ? '#75e8bb' : light > 0 ? '#ebdfba' : '#b9af93'
+      if (bone.tissue === 'ligament') ctx.setLineDash([3, 2])
+      stroke(ctx, points, marked ? '#dfffaa' : color, diameter)
+      if (bone.tissue === 'ligament') ctx.setLineDash([])
     }
     ordered.forEach((entry) => drawBone(entry, false))
     const marked = ordered.find(({ bone }) => bone.id === selected)

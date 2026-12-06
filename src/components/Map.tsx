@@ -2,22 +2,22 @@ import { FlaskConical, Layers, Minus, Plus, Ruler, Scan, Waves } from 'lucide-re
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, KeyboardEvent } from 'react'
 import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
-import { clamp, foundingRegion, longitudeDelta, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
+import { clamp, foundingRegion, longitudeDelta, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, soupRegion, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
 import type { Habitat, Point } from '../simulation/terrain.ts'
 import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
 import { phenotype } from '../simulation/evolution.ts'
 import { individualSize, PLANET_RADIUS_KM } from '../simulation/scale.ts'
 import type { World } from '../simulation/world.ts'
-import { fitCamera, surfaceTexture } from './atlas.ts'
+import { fitCamera, primordialCamera, surfaceTexture } from './atlas.ts'
 import type { Camera, Layer } from './atlas.ts'
 import { createGlobe, globeView, pickSurface, project } from './planet.ts'
+import { elements, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
 
 const layers = [
   { id: 'terrain', label: 'Terreno', icon: Layers },
   { id: 'moisture', label: 'Humedad', icon: Waves },
   { id: 'chemistry', label: 'Química', icon: FlaskConical },
 ] as const
-const area = WORLD_AREA_KM2.toLocaleString('es-ES')
 const maxZoom = 18000
 const clusterZoom = 3.5
 const labels = [
@@ -31,6 +31,10 @@ const labels = [
 const foundingBoundary = Array.from({ length: 73 }, (_, index) => (
   destinationAt(foundingRegion, index / 72 * 2 * Math.PI, foundingRegion.radiusKm)
 ))
+const soupBoundary = Array.from({ length: 73 }, (_, index) => (
+  destinationAt(soupRegion, index / 72 * 2 * Math.PI, soupRegion.radiusKm, PRIMORDIAL_RADIUS_KM)
+))
+const primordialLabels = primordialPatches.flatMap((patch) => patch.label ? [{ ...patch, name: patch.label.toUpperCase() }] : [])
 
 type Props = {
   world: World
@@ -44,6 +48,10 @@ type Marker = Point & { id?: number; position: Point; radius: number }
 type Motion = { from: Point; to: Point; length: number; heading: number; kilometers: number }
 
 export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Props) {
+  const primordial = world.scenario === 'primordial'
+  const radius = primordial ? PRIMORDIAL_RADIUS_KM : PLANET_RADIUS_KM
+  const area = (primordial ? PRIMORDIAL_AREA_KM2 : WORLD_AREA_KM2).toLocaleString('es-ES')
+  const initialView = primordial ? primordialCamera : fitCamera
   const [layer, setLayer] = useState<Layer>('terrain')
   const [habitat, setHabitat] = useState<Habitat | 'all'>('all')
   const [actualSize, setActualSize] = useState(false)
@@ -56,7 +64,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
   const visible = useRef(new Map<number, Motion>())
   const positions = useRef(new Map<number, Point>())
   const time = useRef(0)
-  const currentCamera = useRef(fitCamera)
+  const currentCamera = useRef(camera)
   const state = useRef({ world, selected, camera, layer, habitat, actualSize })
   const pointers = useRef(new Map<number, Point>())
   const dragged = useRef(false)
@@ -101,8 +109,9 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       frame = 0
       const data = state.current
       if (!ctx || width === 0 || height === 0) return
-      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen
-        || (data.layer !== 'terrain' && previousWorld !== data.world)) {
+      const soupChanged = primordial && Math.min(soupEndDay, previousWorld?.day ?? -1) !== Math.min(soupEndDay, data.world.day)
+      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen || soupChanged
+        || (!primordial && data.layer !== 'terrain' && previousWorld !== data.world)) {
         surfaceTexture(data.world, data.layer, texture)
         globe.texture(texture)
         previousLayer = data.layer
@@ -116,7 +125,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           const from = positions.current.get(id) ?? entity
           moves.set(id, {
             from, to: entity, length: individualSize(data.world, entity).lengthM,
-            heading: bearingTo(from, entity), kilometers: distanceKm(from, entity),
+            heading: bearingTo(from, entity), kilometers: distanceKm(from, entity, radius),
           })
         }
         visible.current = moves
@@ -133,14 +142,14 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         center: { x: wrapLongitude(previous.center.x + dx * 0.26), y: previous.center.y + dy * 0.26 },
         scale: previous.scale * Math.exp(dz * 0.26),
       } : goal
-      const view = globeView(currentCamera.current, width, height)
+      const view = globeView(currentCamera.current, width, height, radius)
       globe.paint(view)
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       ctx.clearRect(0, 0, width, height)
-      if (currentCamera.current.scale < 8) {
+      if (currentCamera.current.scale < (primordial ? 12 : 8)) {
         ctx.beginPath()
         let drawing = false
-        for (const point of foundingBoundary) {
+        for (const point of primordial ? soupBoundary : foundingBoundary) {
           const screen = project(view, point)
           if (!screen) { drawing = false; continue }
           if (drawing) ctx.lineTo(screen.x, screen.y)
@@ -148,7 +157,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           drawing = true
         }
         ctx.setLineDash([3, 5])
-        ctx.strokeStyle = '#c8e5a78e'
+        ctx.strokeStyle = primordial ? '#f6cf7daa' : '#c8e5a78e'
         ctx.lineWidth = 1
         ctx.stroke()
         ctx.setLineDash([])
@@ -160,7 +169,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       const progress = reducedMotion ? 1 : Math.min(1, (now - time.current) / 275)
       const nextPositions = new Map<number, Point>()
       for (const [id, { from, to, length, heading, kilometers }] of visible.current) {
-        const point = progress === 1 || kilometers === 0 ? to : destinationAt(from, heading, kilometers * progress)
+        const point = progress === 1 || kilometers === 0 ? to : destinationAt(from, heading, kilometers * progress, radius)
         nextPositions.set(id, point)
         const entity = data.world.entities[id]
         if (data.habitat !== 'all' && data.habitat !== species[entity.species].habitat) continue
@@ -169,37 +178,39 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           const row = Math.floor(point.y / cellHeight)
           const key = col + ':' + row
           const group = groups.get(key)
-          if (group) group.count++
-          else groups.set(key, { count: 1, position: { x: wrapLongitude((col + 0.5) * cellWidth), y: clamp((row + 0.5) * cellHeight, 1, WORLD_HEIGHT - 1) } })
+          if (group) {
+            group.count++
+            if (primordial) group.position = { x: wrapLongitude(group.position.x + longitudeDelta(group.position.x, point.x) / group.count), y: group.position.y + (point.y - group.position.y) / group.count }
+          } else groups.set(key, { count: 1, position: primordial ? point : { x: wrapLongitude((col + 0.5) * cellWidth), y: clamp((row + 0.5) * cellHeight, 1, WORLD_HEIGHT - 1) } })
           continue
         }
         const screen = project(view, point)
         if (!screen) continue
         const size = data.actualSize ? length * screen.pxPerMeter : clamp(5 + Math.log2(length * 5), 3, 10)
         if (size < 0.75 && id !== data.selected) continue
-        const radius = size / 2
+        const markerRadius = size / 2
         const traits = entity.kind === 'fauna' && isBasal(entity.species) ? phenotype(entity) : null
         const color = traits?.color ?? species[entity.species].color
         ctx.fillStyle = color
         ctx.beginPath()
         if (entity.kind === 'flora') {
-          ctx.moveTo(screen.x, screen.y - radius)
-          ctx.lineTo(screen.x + radius, screen.y)
-          ctx.lineTo(screen.x, screen.y + radius)
-          ctx.lineTo(screen.x - radius, screen.y)
+          ctx.moveTo(screen.x, screen.y - markerRadius)
+          ctx.lineTo(screen.x + markerRadius, screen.y)
+          ctx.lineTo(screen.x, screen.y + markerRadius)
+          ctx.lineTo(screen.x - markerRadius, screen.y)
           ctx.closePath()
         } else {
-          ctx.ellipse(screen.x, screen.y, radius, radius * (traits?.bodyRatio ?? 0.58), 0, 0, Math.PI * 2)
+          ctx.ellipse(screen.x, screen.y, markerRadius, markerRadius * (traits?.bodyRatio ?? 0.58), 0, 0, Math.PI * 2)
         }
         ctx.fill()
         if (id === data.selected) {
           ctx.strokeStyle = '#e4f8b9'
           ctx.lineWidth = 1
           ctx.beginPath()
-          ctx.arc(screen.x, screen.y, Math.max(9, radius + 4), 0, Math.PI * 2)
+          ctx.arc(screen.x, screen.y, Math.max(9, markerRadius + 4), 0, Math.PI * 2)
           ctx.stroke()
         }
-        nextMarkers.push({ ...screen, id, position: point, radius: Math.max(11, radius) })
+        nextMarkers.push({ ...screen, id, position: point, radius: Math.max(11, markerRadius) })
       }
       positions.current = nextPositions
 
@@ -220,15 +231,17 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         ctx.fillText(String(group.count), screen.x, screen.y + 0.5)
         nextMarkers.push({ ...screen, position: group.position, radius })
       }
-      if (currentCamera.current.scale < 5) {
-        for (const label of labels) {
+      if (currentCamera.current.scale < (primordial ? 10 : 5)) {
+        const visibleLabels = primordial ? primordialLabels : labels
+        for (const label of visibleLabels) {
           const screen = project(view, label)
           if (!screen) continue
+          const y = screen.y - (primordial ? 24 : 0)
           ctx.lineWidth = 4
           ctx.strokeStyle = '#14262c'
-          ctx.strokeText(label.name, screen.x, screen.y)
+          ctx.strokeText(label.name, screen.x, y)
           ctx.fillStyle = '#e4e9d5'
-          ctx.fillText(label.name, screen.x, screen.y)
+          ctx.fillText(label.name, screen.x, y)
         }
       }
       markers.current = nextMarkers
@@ -255,7 +268,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       scene.removeEventListener('webglcontextlost', contextLost)
       globe.dispose()
     }
-  }, [])
+  }, [primordial, radius])
 
   useEffect(() => {
     const element = overlay.current
@@ -348,9 +361,10 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
     event.preventDefault()
   }
 
-  const altitude = 2.05 * PLANET_RADIUS_KM / camera.scale
+  const altitude = 2.05 * radius / camera.scale
+  const reserves = Math.round(soupNutrients(world.day) * 100)
   return (
-    <section className="planet-view" aria-label="Planeta de Enden">
+    <section className={'planet-view' + (primordial ? ' primordial' : '')} aria-label="Planeta de Enden">
       <div ref={container} className="planet-canvas">
         <canvas ref={surface} aria-hidden="true" />
         <canvas ref={overlay} tabIndex={0} aria-label="Globo interactivo. Arrastra o usa las flechas para girar. Usa más y menos para acercar o alejar."
@@ -358,18 +372,30 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           onPointerCancel={(event) => pointers.current.delete(event.pointerId)} />
       </div>
       {error && <div className="planet-error" role="alert">{error}</div>}
-      <div className="planet-heading"><h1>Planeta Enden</h1><span>{area} km² · Radio {PLANET_RADIUS_KM.toFixed(1).replace('.', ',')} km</span></div>
+      <div className="planet-heading">
+        <h1>{primordial ? 'Enden 1.5' : 'Planeta Enden'}</h1><span>{area} km² · Radio {radius.toFixed(1).replace('.', ',')} km</span>
+        {primordial && (
+          <button className="soup-status" type="button" onClick={() => onCamera({ center: soupRegion, scale: 8 })}>
+            <i aria-hidden="true" /> Sopa · {reserves ? `${reserves} % de nutrientes` : 'Sin nutrientes'}
+          </button>
+        )}
+      </div>
       <div className="planet-tools">
-        <div className="layer-switch" aria-label="Capas del globo">{layers.map(({ id, label, icon: Icon }) => (
-          <button key={id} type="button" aria-pressed={layer === id} onClick={() => setLayer(id)}><Icon size={14} />{label}</button>
+        <div className="layer-switch" aria-label="Capas del globo">{layers.filter(({ id }) => !primordial || id !== 'moisture').map(({ id, label, icon: Icon }) => (
+          <button key={id} type="button" aria-pressed={layer === id} onClick={() => setLayer(id)}><Icon size={14} />{primordial && id === 'chemistry' ? 'Elementos' : label}</button>
         ))}</div>
-        <div className="segmented" aria-label="Hábitat visible">
+        {!primordial && <div className="segmented" aria-label="Hábitat visible">
           {(['all', 'land', 'sea'] as const).map((id) => <button key={id} aria-pressed={habitat === id} onClick={() => setHabitat(id)}>{id === 'all' ? 'Todo' : habitatLabels[id]}</button>)}
-        </div>
+        </div>}
       </div>
       <label className="planet-jump">
         <span className="sr-only">Centrar en una región</span>
         <select value="" onChange={(event) => {
+          if (primordial) {
+            const patch = primordialPatches.find((item) => item.label === event.target.value)
+            if (patch) onCamera({ center: patch, scale: 8 })
+            return
+          }
           if (event.target.value === 'origin') {
             onCamera({ center: foundingRegion, scale: 7 })
             return
@@ -378,25 +404,28 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           if (zone) onCamera({ center: { x: zone.x, y: zone.y }, scale: 5 })
         }}>
           <option value="" disabled>Ir a una región</option>
-          <option value="origin">Costa de Bruma · Origen</option>
-          <option value="valley">Isla de Bruma</option>
-          <option value="island">Isla del Junco</option>
-          <option value="nacre">Isla de Nácar</option>
+          {primordial ? primordialPatches.filter((patch) => patch.label).map((patch) => <option key={patch.label} value={patch.label}>{patch.label}</option>) : <>
+            <option value="origin">Costa de Bruma · Origen</option><option value="valley">Isla de Bruma</option>
+            <option value="island">Isla del Junco</option><option value="nacre">Isla de Nácar</option>
+          </>}
         </select>
       </label>
       <div className="planet-navigation" aria-label="Controles de navegación">
         <button className="icon-button" aria-label="Acercar globo" title="Acercar globo" onClick={() => zoom(1.7)} disabled={camera.scale >= maxZoom}><Plus size={18} /></button>
         <button className="icon-button" aria-label="Alejar globo" title="Alejar globo" onClick={() => zoom(1 / 1.7)} disabled={camera.scale <= 1}><Minus size={18} /></button>
-        <button className="icon-button" aria-label="Volver a la órbita inicial" title="Volver a la órbita inicial" onClick={() => onCamera(fitCamera)}><Scan size={18} /></button>
+        <button className="icon-button" aria-label="Volver a la órbita inicial" title="Volver a la órbita inicial" onClick={() => onCamera(initialView)}><Scan size={18} /></button>
       </div>
       <details className="globe-legend">
         <summary>Leyenda</summary>
         <div className="globe-legend-content">
           {layer === 'moisture' && <p>Ocre seco · turquesa húmedo</p>}
-          {layer === 'chemistry' && <p>Brillo ámbar según la concentración del compuesto.</p>}
+          {layer === 'chemistry' && !primordial && <p>Brillo ámbar según la concentración del compuesto.</p>}
           <ul>
             {scenarioSpecies[world.scenario].filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
               <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
+            ))}
+            {primordial && (Object.keys(elements) as (keyof typeof elements)[]).filter((id) => id !== 'blob').map((id) => (
+              <li key={id}><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</li>
             ))}
           </ul>
         </div>

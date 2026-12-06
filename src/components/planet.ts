@@ -21,7 +21,7 @@ export function globePoint([x, y, z]: Vector): Point {
   return { x: wrapLongitude(Math.atan2(z, x) / (Math.PI * 2) * WORLD_WIDTH), y: (1 - clamp(y, -1, 1)) * WORLD_HEIGHT / 2 }
 }
 
-export function globeView(camera: Camera, width: number, height: number) {
+export function globeView(camera: Camera, width: number, height: number, radiusKm = PLANET_RADIUS_KM) {
   const outward = globeDirection(camera.center)
   const longitude = camera.center.x / WORLD_WIDTH * Math.PI * 2
   const horizontal = Math.hypot(outward[0], outward[2])
@@ -30,7 +30,7 @@ export function globeView(camera: Camera, width: number, height: number) {
   const distance = 2.05 / camera.scale + 1
   const position = outward.map((v) => v * distance) as Vector
   const focalLength = Math.min(width, height) / (2 * fov)
-  return { outward, right, up, position, distance, width, height, focalLength }
+  return { outward, right, up, position, distance, width, height, focalLength, radiusKm }
 }
 
 type View = ReturnType<typeof globeView>
@@ -44,7 +44,7 @@ export function project(view: View, point: Point) {
   const x = view.width / 2 + dot(vector, view.right) * pxPerUnit
   const y = view.height / 2 - dot(vector, view.up) * pxPerUnit
   if (x < -22 || x > view.width + 22 || y < -22 || y > view.height + 22) return
-  return { x, y, pxPerMeter: pxPerUnit / (PLANET_RADIUS_KM * 1000) }
+  return { x, y, pxPerMeter: pxPerUnit / (view.radiusKm * 1000) }
 }
 
 export function pickSurface(view: View, x: number, y: number) {

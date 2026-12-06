@@ -46,7 +46,7 @@ export function reduce(lab: Lab, action: Action): Lab {
 }
 
 export function createLab(): Lab {
-  return { world: createWorld(DEFAULT_SEED), reference: null, forkDay: null, release: null }
+  return { world: createWorld(DEFAULT_SEED, 'primordial'), reference: null, forkDay: null, release: null }
 }
 
 export type LabUpdate = {
