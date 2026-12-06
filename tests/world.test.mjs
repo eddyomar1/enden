@@ -12,7 +12,7 @@ import { applyUpdate, createLab, reduce, updateFrom } from '../.test-build/lab.j
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
 import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, zones } from '../.test-build/terrain.js'
 import { PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
-import { blobClash, blobRegion, blobTraits, breedingCosts, createPhysiology, expose, inheritTolerance, soupNutrients } from '../.test-build/blob.js'
+import { blobClash, blobTraits, breedingCosts, createPhysiology, expose, inheritTolerance, primordialPatches, soupNutrients } from '../.test-build/blob.js'
 
 const createWorld = (seed) => createScenario(seed, 'classic')
 
@@ -372,15 +372,19 @@ test('el Axial desarrolla un esqueleto a escala a partir de alelos heredados y m
   assert(mutations > 0 && mutations < juveniles.length * 12 * 0.2)
 })
 
-test('Enden 1.5 abre en la Sopa con veinte Blobs y la reserva se agota el día 100', () => {
+test('Enden 1.5 reparte cuarenta y cinco Blobs en las zonas de alimento y la reserva se agota el día 100', () => {
   const { world } = createLab()
   assert.equal(world.scenario, 'primordial')
   assert.equal(PRIMORDIAL_AREA_KM2, 30_000)
   assert(Math.abs(4 * Math.PI * PRIMORDIAL_RADIUS_KM ** 2 - PRIMORDIAL_AREA_KM2) < 1e-9)
   const founders = world.active.map((id) => world.entities[id]).filter((entity) => entity.species === 'blob')
-  assert.equal(founders.length, 20)
-  assert(founders.every((blob) => blob.species === 'blob' && blobRegion(blob) === 'Sopa'))
-  assert.deepEqual(['female', 'male', 'asexual'].map((mode) => founders.filter((blob) => blob.sex === mode).length), [5, 5, 10])
+  assert.equal(founders.length, 45)
+  const groups = ['female', 'male', 'asexual']
+  assert.deepEqual(groups.map((mode) => founders.filter((blob) => blob.sex === mode).length), [15, 15, 15])
+  for (const patch of primordialPatches.filter(({ element }) => element === 'soup' || element === 'biofilm')) {
+    const local = founders.filter((blob) => distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= patch.radiusKm)
+    assert(groups.every((mode) => local.some((blob) => blob.sex === mode)))
+  }
   const model = buildAnatomy(founders[0], 8)
   assert.equal(model.bones.length, 2)
   assert.deepEqual(model.connectors.map((entry) => entry.tissue), ['joint', 'ligament'])

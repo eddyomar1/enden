@@ -4,7 +4,7 @@ import type { Point } from './terrain.ts'
 import type { BlobAnimal } from './world.ts'
 
 export type BlobMode = 'female' | 'male' | 'asexual'
-export const founderModes: Record<BlobMode, number> = { female: 5, male: 5, asexual: 10 }
+export const founderModes: Record<BlobMode, number> = { female: 15, male: 15, asexual: 15 }
 export const breedingCosts: Record<BlobMode, number> = { female: 10, male: 40, asexual: 60 }
 export const soupEndDay = 100
 export const sexualBlobMutationMultiplier = 2

@@ -31,6 +31,7 @@ export type BiteState = { stage: 'larva'; driftTo: Point; mortalityProgress?: nu
 export type Bite = Animal & { species: 'bite'; bite: BiteState }
 type AdultBite = Bite & { bite: Adult }
 
+const flightKmPerEnergy = 5
 const flightSpeed = species.bite.movement.kmPerHour
 const maximumClutchPopulation = 400
 const distance = (a: Point, b: Point) => distanceKm(a, b, PRIMORDIAL_RADIUS_KM)
@@ -141,10 +142,10 @@ function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) 
   const hours = biteTraits(bite).flightHours - bite.bite.flightHours
   const origin = { x: bite.x, y: bite.y }
   const before = bite.traveledTodayKm
-  moveTowards(bite, target, Math.min(hours * flightSpeed, Math.max(0, bite.energy - 1) / 0.15))
+  moveTowards(bite, target, Math.min(hours * flightSpeed, Math.max(0, bite.energy - 1) * flightKmPerEnergy))
   const flown = bite.traveledTodayKm - before
   bite.bite.flightHours += flown / flightSpeed
-  bite.energy -= flown * 0.15
+  bite.energy -= flown / flightKmPerEnergy
   for (const blob of blobs) {
     if (blob.died !== null || latitudeSeparationKm(origin, blob, PRIMORDIAL_RADIUS_KM) > flown + 0.22) continue
     const { biteCounterChance, biteCounterDamage } = blobTraits(blob)

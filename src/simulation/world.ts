@@ -8,7 +8,7 @@ import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './b
 import { sexualBlobMutationMultiplier } from './blob.ts'
 import { advanceBites, biteMobility, isBite, seedBites, advanceBits } from './bite.ts'
 import type { Bite, BiteState } from './bite.ts'
-import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
+import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
 export const DEFAULT_SEED = 42061
@@ -389,16 +389,19 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
     lineages: {}, nextLineage: 1, pendingSplits: [],
   }
   if (scenario === 'primordial') {
+    const foodPatches = primordialPatches.filter((patch) => elements[patch.element].food > 0 && patchStrength(patch, 0) > 0)
+    let foundingIndex = 0
     for (const [sex, count] of Object.entries(founderModes) as [BlobMode, number][]) {
       for (let index = 0; index < count; index++) {
-        const point = destinationAt(soupRegion, between(world, 0, Math.PI * 2), between(world, 0.14, 1.65), PRIMORDIAL_RADIUS_KM)
+        const patch = foodPatches[foundingIndex++ % foodPatches.length]
+        const point = destinationAt(patch, between(world, 0, Math.PI * 2), between(world, 0.14, 1.65), PRIMORDIAL_RADIUS_KM)
         const founder = addEntity(world, 'blob', point, founderGenome(world, 'blob'), 8 + Math.floor(between(world, 0, 9))) as BlobAnimal
         founder.sex = sex
         founder.energy = between(world, 78, 96)
         founder.lastReproduced = -Math.floor(between(world, 8, 19))
       }
     }
-    log(world, 'ambiente', 'Veinte Blobs fundaron la población en la Sopa.')
+    log(world, 'ambiente', 'Cuarenta y cinco Blobs fundaron la población en la Sopa y los bancos de biofilm.')
     seedBites(world)
     recordSample(world)
     return world
