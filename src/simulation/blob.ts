@@ -18,7 +18,7 @@ export const elements = {
   biofilm: { name: 'Biofilm', color: '#7ee6a3', food: 9, damage: 1.4 },
   salt: { name: 'Sales minerales', color: '#aabcea', food: 0, damage: 6 },
   vent: { name: 'Surgencia termal', color: '#f58f73', food: 0, damage: 9 },
-  corpse: { name: 'Cadáver de Blob', color: '#e0b39c', food: 20, damage: 15 },
+  corpse: { name: 'Cadáver de Blob', color: '#e0b39c', food: 20, damage: 12 },
 } as const
 
 export type ElementId = keyof typeof elements
@@ -41,6 +41,20 @@ export type Tolerance = { value: number; days: number; lastDay: number | null; l
 export type Physiology = { seed: number; tolerances: Partial<Record<ElementId, Tolerance>> }
 export type Corpse = { id: number; expires: number; eaters: number[] }
 export type BlobEncounter = { other: number; day: number; compatibility: number; damage: number }
+
+export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
+  const width = (a[0] + b[0]) / 2
+  const tail = (a[1] + b[1]) / 2
+  const muscle = ((a[4] ?? 0) + (b[4] ?? 0)) / 2
+  return {
+    capacity: 80 + 40 * width,
+    energyPerKm: 2 * (1 - 0.30 * tail),
+    muscle,
+    resistance: 0.20 * muscle,
+    sizeBonus: 0.0025 * muscle,
+    maintenance: 3.1 + 1.35 * width + 0.60 * muscle,
+  }
+}
 
 export function soupNutrients(day: number) {
   return Math.max(0, 1 - day / soupEndDay)
@@ -66,13 +80,13 @@ function innate(physiology: Physiology, element: ElementId) {
   return (hash ^ (hash >>> 16)) >>> 31
 }
 
-export function expose(physiology: Physiology, element: ElementId, day: number, baseDamage: number) {
+export function expose(physiology: Physiology, element: ElementId, day: number, baseDamage: number, resistance = 0) {
   const previous = physiology.tolerances[element]
   if (previous?.lastDay === day) return { physiology, damage: 0 }
   const value = previous
     ? Math.min(maxTolerance, previous.value + (previous.lastDay === null ? 0 : 0.25))
     : innate(physiology, element)
-  const damage = baseDamage * (1 - value / maxTolerance)
+  const damage = baseDamage * (1 - value / maxTolerance) * (1 - resistance)
   const entry = { value, days: (previous?.days ?? 0) + 1, lastDay: day, lastDamage: damage }
   return { physiology: { ...physiology, tolerances: { ...physiology.tolerances, [element]: entry } }, damage }
 }

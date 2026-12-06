@@ -1,8 +1,9 @@
 import { isBasal, species } from './species.ts'
 import type { SpeciesId } from './species.ts'
 import { phenotype } from './evolution.ts'
+import { blobTraits } from './blob.ts'
 export { PLANET_RADIUS_KM } from './terrain.ts'
-import { ageOf, gene } from './world.ts'
+import { ageOf, gene, isBlob } from './world.ts'
 import type { Entity, World } from './world.ts'
 
 // Referencias de diseño para individuos adultos de las especies ficticias.
@@ -35,7 +36,8 @@ export function individualSize(world: World, entity: Entity) {
     return { massKg: adult.massKg * growth * lengthFactor ** 3 * (0.5 + bodyRatio), lengthM: adult.lengthM * Math.cbrt(growth) * lengthFactor }
   }
   const massFactor = growth * (0.8 + gene(entity, 0) * 0.4)
-  return { massKg: adult.massKg * massFactor, lengthM: adult.lengthM * Math.cbrt(massFactor) }
+  const muscleGrowth = isBlob(entity) ? 1 + blobTraits(entity).sizeBonus : 1
+  return { massKg: adult.massKg * massFactor * muscleGrowth ** 3, lengthM: adult.lengthM * Math.cbrt(massFactor) * muscleGrowth }
 }
 
 const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })

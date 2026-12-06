@@ -8,11 +8,13 @@ La simulación comienza con 20 Blobs en la Sopa: 5 hembras, 5 machos y 10 asexua
 
 La reserva inicial disminuye con el tiempo y llega a cero al comenzar el día 100. El biofilm de otras regiones es una fuente de alimento distinta. La capa **Elementos** muestra los bancos de biofilm, las llanuras salinas y las surgencias. Cada nacimiento descuenta energía a sus progenitores como porcentaje de la capacidad máxima: 10 % a la hembra, 40 % al macho o 60 % al progenitor asexual.
 
+Cada Blob gasta **2 puntos de energía por kilómetro** como coste base de traslado. Una cola más larga reduce ese coste hasta un 30 % y aumenta la velocidad. El ancho del torso determina la capacidad de **80 a 120 puntos**. Un torso ancho consume más energía de mantenimiento. La fuerza muscular también aumenta el mantenimiento, reduce hasta un 20 % el daño que queda después de aplicar la tolerancia al elemento y aumenta hasta un 0,25 % el tamaño lineal. El ancho, la longitud de la cola y la fuerza muscular se heredan por recombinación o por copia asexual, con posibilidad de mutación.
+
 Cada Blob tiene una tolerancia de 0 a 100 para cada elemento. Si no la heredó, el primer contacto establece un valor de 0 o 1 según la semilla. Cada día adicional de contacto suma 0,25 puntos. La fracción de daño es `1 − tolerancia / 100`, así que a 100 no recibe daño. Las crías sexuales heredan el promedio de ambos progenitores por elemento. Si solo uno tuvo contacto, el valor del otro es su predisposición de 0 o 1. Las crías asexuales heredan la tolerancia de su único progenitor.
 
 Entre Blobs, la tolerancia depende de la compatibilidad genética de la pareja. Si supera el 69 %, ambos son inmunes al contacto entre sí. Si es igual o menor, el individuo con menor puntuación pierde 15 puntos de energía. Para calcular esa puntuación se da el mismo peso al promedio de sus rasgos genéticos y al promedio de sus tolerancias. Si empatan, ninguno recibe daño. El inspector muestra el contacto y su compatibilidad en **Tolerancias**.
 
-Un Blob muerto deja un cadáver que permanece durante 100 días o hasta que lo coman cinco Blobs distintos. Cada comensal gana 20 puntos de energía, con un máximo de 100, y puede recibir hasta 15 puntos de daño según su tolerancia a los cadáveres. Los cadáveres disponibles aparecen como cruces en el globo al acercarte y se pueden abrir desde **Poblaciones → Cadáveres**.
+Un Blob muerto deja un cadáver que permanece durante 100 días o hasta que lo coman cinco Blobs distintos. Cada comida aporta hasta 20 puntos de energía, dentro de la capacidad del comensal, y provoca 12 puntos de daño base antes de aplicar su tolerancia y resistencia muscular. Los cadáveres disponibles aparecen como cruces en el globo al acercarte y se pueden abrir desde **Poblaciones → Cadáveres**.
 
 ## Orígenes
 

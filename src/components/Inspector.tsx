@@ -4,7 +4,7 @@ import type { FormEvent } from 'react'
 import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
 import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, isBlob, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
 import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
-import { blobRegion, breedingCosts, corpseMeals, elements, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
+import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
@@ -51,6 +51,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const form = entity.kind === 'fauna' && isBasal(entity.species) ? phenotype(entity) : null
   const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
   const blob = isBlob(entity)
+  const traits = blob ? blobTraits(entity) : null
   const corpse = world.corpses[entity.id]
   const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
     : contact?.kind === 'preyed' ? 'Depredador'
@@ -60,8 +61,9 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <div className="meter-list">
         {entity.kind === 'fauna' ? (
           <>
-            <Meter label="Energía" value={Math.max(0, entity.energy / 100)} />
+            <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))} />
             <Meter label={definition.genes[2]} value={gene(entity, 2)} color="#92bd8c" />
+            {traits && <Meter label="Fuerza muscular" value={traits.muscle} />}
             {!marine && diet?.mode === 'herbivore' && <Meter label="Carga de compuesto" value={entity.load} color="#d1a466" />}
           </>
         ) : (
@@ -78,6 +80,12 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' && entity.sex !== 'asexual' ? 'Sexual' : 'Asexual'}</dd></div>
         {blob && <div><dt>Coste reproductivo</dt><dd>{breedingCosts[entity.sex]} % de la energía máxima</dd></div>}
+        {blob && traits && <>
+          <div><dt>Reserva de energía</dt><dd>{distance.format(Math.max(0, entity.energy))} / {distance.format(traits.capacity)} puntos</dd></div>
+          <div><dt>Coste de traslado</dt><dd>{distance.format(traits.energyPerKm)} puntos/km</dd></div>
+          <div><dt>Resistencia muscular</dt><dd>{distance.format(traits.resistance * 100)} % menos daño de elementos</dd></div>
+          <div><dt>Tamaño adicional por musculatura</dt><dd>+{distance.format(traits.sizeBonus * 100)} %</dd></div>
+        </>}
         {corpse && <>
           <div><dt>Cadáver disponible</dt><dd>{world.day === corpse.expires - 1 ? '1 día' : `${corpse.expires - world.day} días`}</dd></div>
           <div><dt>Blobs que lo comieron</dt><dd>{corpse.eaters.length} / {corpseMeals}</dd></div>

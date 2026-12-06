@@ -104,13 +104,14 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   blob: {
     name: 'Blob', kind: 'fauna', habitat: 'sea', color: '#8ce7c5', maturity: 8, lifespan: 158,
     movement: { kmPerHour: 0.16, hoursPerDay: 3.6 }, diet: { mode: 'absorption' },
-    breedingInterval: 18, fertility: 0.38, baseline: [0.48, 0.52, 0.54, 0.50], observedGene: 1,
-    genes: ['Torso', 'Cola', 'Absorción', 'Flexión'],
+    breedingInterval: 18, fertility: 0.38, baseline: [0.48, 0.52, 0.54, 0.50, 0.50], observedGene: 1,
+    genes: ['Ancho del torso', 'Largo de la cola', 'Absorción', 'Flexión', 'Fuerza muscular'],
     descriptions: [
-      'Cambia el volumen del torso y la masa del Blob.',
-      'Alarga la cola articulada y modifica la velocidad de nado.',
+      'Un torso más ancho aumenta la masa, la reserva de energía y el coste de mantenimiento.',
+      'Una cola más larga aumenta la velocidad y reduce el coste de nado por kilómetro.',
       'Cambia cuánta energía obtiene al absorber nutrientes.',
       'Cambia el ángulo del único pivote que mueve la cola.',
+      'Aumenta la fuerza, reduce el daño de los elementos y permite crecer hasta un 0,25 %. También aumenta el coste de mantenimiento.',
     ],
   },
   crawler: {

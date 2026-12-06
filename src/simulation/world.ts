@@ -3,7 +3,7 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, breedingCosts, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobTraits, breedingCosts, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
@@ -166,7 +166,10 @@ export function mobility(world: World, animal: Animal) {
   const flexion = animal.species === 'blob' ? 0.75 + gene(animal, 3) * 0.5 : 1
   const speed = definition.movement.kmPerHour * (0.65 + 0.7 * gene(animal, 1)) * growth * condition * flexion
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
-  return { kmPerHour: speed, kmPerDay: speed * hours }
+  const kmPerDay = isBlob(animal)
+    ? Math.min(speed * hours, Math.max(0, animal.energy) / blobTraits(animal).energyPerKm)
+    : speed * hours
+  return { kmPerHour: speed, kmPerDay }
 }
 
 export function offspringDispersalKm(plant: Plant) {
@@ -298,7 +301,7 @@ function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age 
   }
   const entity: Entity = isFauna(id)
     ? {
-        ...common, kind: 'fauna', species: id, energy: age ? between(world, 61, 95) : 72,
+        ...common, kind: 'fauna', species: id, energy: (age ? between(world, 61, 95) : 72) * (id === 'blob' ? blobTraits(birth).capacity / 100 : 1),
         load: 0, sex: random(world) < 0.5 ? 'female' : 'male',
         heading: between(world, 0, Math.PI * 2), destination: null, traveledTodayKm: 0, traveledTotalKm: 0,
         lineage: isBasal(id) ? id : null,
@@ -797,13 +800,13 @@ function reproducePlants(world: World, plants: Plant[], conditions: Record<ZoneI
 }
 
 function blobContact(blobby: BlobAnimal, element: ElementId, day: number, strength = 1) {
-  const contact = expose(blobby.physiology, element, day, elements[element].damage * strength)
+  const contact = expose(blobby.physiology, element, day, elements[element].damage * strength, blobTraits(blobby).resistance)
   blobby.physiology = contact.physiology
   blobby.energy -= contact.damage
 }
 
-function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[]) {
-  if (blob.energy >= 91) return
+function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number) {
+  if (blob.energy >= capacity * 0.91) return
   let nearest: Entity | undefined
   let closest = 2.2
   for (const { id } of corpses) {
@@ -819,24 +822,26 @@ function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[]) {
   return nearest && { body: nearest, separation: closest }
 }
 
-function eatCorpse(world: World, blob: BlobAnimal, body: Entity) {
+function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnType<typeof blobTraits>) {
   const corpse = world.corpses[body.id]
   if (!corpse || corpse.eaters.includes(blob.id) || distanceKm(blob, body, PRIMORDIAL_RADIUS_KM) > 0.065) return
   const food = elements.corpse
-  const meal = expose(blob.physiology, 'corpse', world.day, food.damage)
+  const meal = expose(blob.physiology, 'corpse', world.day, food.damage, traits.resistance)
   blob.physiology = meal.physiology
-  blob.energy = Math.min(100, blob.energy + food.food) - meal.damage
+  const gained = Math.min(food.food, Math.max(0, traits.capacity - blob.energy))
+  blob.energy += gained - meal.damage
   const eaters = [...corpse.eaters, blob.id]
   const depleted = eaters.length >= corpseMeals
   if (depleted) delete world.corpses[body.id]
   else world.corpses[body.id] = { ...corpse, eaters }
   const damage = Math.round(meal.damage * 100) / 100
-  log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${food.food} de energía y recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
+  log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${Math.round(gained * 100) / 100} de energía y recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
 }
 
 function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
+  const traits = blobTraits(blob)
   const budget = mobility(world, blob).kmPerDay
-  const scavenging = findCorpse(world, blob, corpses)
+  const scavenging = findCorpse(world, blob, corpses, traits.capacity)
   let target: (typeof primordialPatches)[number] | undefined
   let best = 0
   for (const patch of scavenging ? [] : primordialPatches) {
@@ -860,7 +865,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
   blob.traveledTodayKm = travel
   blob.traveledTotalKm += travel
   const temperature = world.climate.ocean.temperature
-  blob.energy -= 3.1 + gene(blob, 0) * 1.35 + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
+  blob.energy -= travel * traits.energyPerKm + traits.maintenance + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
 
   const exposures = new Map<ElementId, number>()
   for (const patch of primordialPatches) {
@@ -873,23 +878,24 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
     blobContact(blob, element, world.day, strength)
     intake = Math.max(intake, elements[element].food * strength)
   }
-  blob.energy = Math.min(100, blob.energy + intake * (0.78 + gene(blob, 2) * 0.52))
-  if (scavenging) eatCorpse(world, blob, scavenging.body)
+  blob.energy = Math.min(traits.capacity, blob.energy + intake * (0.78 + gene(blob, 2) * 0.52))
+  if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
 }
 
 function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
   let living = blobs.filter((blob) => blob.died === null).length
-  const ready = (blob: BlobAnimal, health: number) => readyToReproduce(world, blob) && blob.energy >= health
+  const ready = (blob: BlobAnimal, reserve: number) =>
+    readyToReproduce(world, blob) && blob.energy >= blobTraits(blob).capacity * reserve
   for (const parent of blobs) {
     if (living >= 180) break
-    if (parent.sex === 'male' || !ready(parent, parent.sex === 'asexual' ? 87 : 64)) continue
+    if (parent.sex === 'male' || !ready(parent, parent.sex === 'asexual' ? 0.87 : 0.64)) continue
     const clonal = parent.sex === 'asexual'
     if (random(world) >= species.blob.fertility * (clonal ? 0.65 : 1)) continue
     let father: BlobAnimal | undefined
     if (!clonal) {
       let closest = 0.90
       for (const candidate of blobs) {
-        if (candidate.sex !== 'male' || !ready(candidate, 69)) continue
+        if (candidate.sex !== 'male' || !ready(candidate, 0.69)) continue
         if (latitudeSeparationKm(parent, candidate, PRIMORDIAL_RADIUS_KM) >= closest) continue
         const separation = distanceKm(parent, candidate, PRIMORDIAL_RADIUS_KM)
         if (separation >= closest) continue
@@ -902,10 +908,10 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
     const child = addEntity(world, 'blob', parent, birth) as BlobAnimal
     if (clonal) child.sex = 'asexual'
     child.physiology = inheritTolerance(child.physiology, parent.physiology, father?.physiology)
-    parent.energy -= breedingCosts[parent.sex]
+    parent.energy -= blobTraits(parent).capacity * breedingCosts[parent.sex] / 100
     parent.lastReproduced = world.day
     if (father) {
-      father.energy -= breedingCosts.male
+      father.energy -= blobTraits(father).capacity * breedingCosts.male / 100
       father.lastReproduced = world.day
     }
     living++
@@ -1068,7 +1074,9 @@ export function setAllele(world: World, id: number, strand: 0 | 1, locus: number
   const edits: Organism['edits'] = [...entity.edits]
   edits[strand] = [...new Set([...edits[strand], locus])]
   const next = copyWorld(world)
-  next.entities[id] = { ...entity, genome, edits }
+  const edited = { ...entity, genome, edits }
+  if (isBlob(edited)) edited.energy = Math.min(edited.energy, blobTraits(edited).capacity)
+  next.entities[id] = edited
   log(next, 'población', 'Se modificó un alelo de ' + entityLabel(entity) + ' para ' + species[entity.species].genes[locus].toLowerCase() + '.', entity.zone, id, true)
   recordSample(next)
   return next

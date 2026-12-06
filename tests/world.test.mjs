@@ -12,7 +12,7 @@ import { applyUpdate, createLab, reduce, updateFrom } from '../.test-build/lab.j
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
 import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, zones } from '../.test-build/terrain.js'
 import { PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
-import { blobClash, blobRegion, breedingCosts, createPhysiology, expose, inheritTolerance, soupNutrients } from '../.test-build/blob.js'
+import { blobClash, blobRegion, blobTraits, breedingCosts, createPhysiology, expose, inheritTolerance, soupNutrients } from '../.test-build/blob.js'
 
 const createWorld = (seed) => createScenario(seed, 'classic')
 
@@ -422,7 +422,7 @@ test('cada nacimiento descuenta el coste correcto de ambos sexos o del progenito
   const adults = ['female', 'male', 'asexual'].map((sex, index) => {
     const adult = Object.values(world.entities).find((entry) => entry.sex === sex)
     const salt = { value: (index + 1) / 4, days: 0, lastDay: null, lastDamage: 0 }
-    return { ...adult, x: soupRegion.x, y: soupRegion.y, energy: 100, lastReproduced: -19,
+    return { ...adult, x: soupRegion.x, y: soupRegion.y, energy: blobTraits(adult).capacity, lastReproduced: -19,
       physiology: { ...adult.physiology, tolerances: { salt } } }
   })
   const active = adults.map((entry) => entry.id)
@@ -432,7 +432,10 @@ test('cada nacimiento descuenta el coste correcto de ambos sexos o del progenito
     const experiment = advanceWorld({ ...world, active, entities: entities(-19), rng }, 1)
     if (experiment.nextId !== world.nextId + 2) continue
     const control = advanceWorld({ ...world, active, entities: entities(0), rng }, 1)
-    for (const adult of adults) assert(Math.abs(control.entities[adult.id].energy - experiment.entities[adult.id].energy - breedingCosts[adult.sex]) < 1e-9)
+    for (const adult of adults) {
+      const cost = blobTraits(adult).capacity * breedingCosts[adult.sex] / 100
+      assert(Math.abs(control.entities[adult.id].energy - experiment.entities[adult.id].energy - cost) < 1e-9)
+    }
     const children = experiment.active.map((id) => experiment.entities[id]).filter((entry) => entry.parents)
     const sexual = children.find((entry) => entry.parents.length === 2)
     const clonal = children.find((entry) => entry.parents.length === 1)
@@ -450,11 +453,11 @@ test('el contacto entre Blobs es inocuo por encima del 69 % y causa 15 de daño 
   const { world } = createLab()
   const [a, b] = world.active.map((id) => world.entities[id])
   const clone = (blob, genes) => ({ ...blob, x: 670, y: 80, energy: 80, heading: 0, lastReproduced: 0, genome: [genes, [...genes]] })
-  const weak = clone(a, [0, 0.5, 0, 0.5])
-  const strong = clone(b, [1, 0.5, 1, 0.5])
-  assert.deepEqual(blobClash(clone(a, [0.2, 0.2, 0.2, 0.2]), clone(b, [0.51, 0.51, 0.51, 0.51])), { compatibility: 69, loser: a.id })
-  assert.deepEqual(blobClash(clone(a, [0.2, 0.2, 0.2, 0.2]), clone(b, [0.50, 0.50, 0.50, 0.50])), { compatibility: 70, loser: null })
-  assert.deepEqual(blobClash(clone(a, [0, 0, 1, 1]), clone(b, [1, 1, 0, 0])), { compatibility: 0, loser: null })
+  const weak = clone(a, [0, 0.5, 0, 0.5, 0.5])
+  const strong = clone(b, [1, 0.5, 1, 0.5, 0.5])
+  assert.deepEqual(blobClash(clone(a, Array(5).fill(0.2)), clone(b, Array(5).fill(0.51))), { compatibility: 69, loser: a.id })
+  assert.deepEqual(blobClash(clone(a, Array(5).fill(0.2)), clone(b, Array(5).fill(0.50))), { compatibility: 70, loser: null })
+  assert.deepEqual(blobClash(clone(a, [0, 0, 1, 1, 0.5]), clone(b, [1, 1, 0, 0, 0.5])), { compatibility: 20, loser: null })
 
   const active = [weak.id, strong.id]
   const pair = { ...world, active, entities: { [weak.id]: weak, [strong.id]: strong } }
@@ -465,8 +468,8 @@ test('el contacto entre Blobs es inocuo por encima del 69 % y causa 15 de daño 
   }
   assert.equal(day.entities[weak.id].lastEncounter.damage, 15)
   assert.equal(day.entities[strong.id].lastEncounter.damage, 0)
-  assert(Math.abs(day.entities[weak.id].energy - (80 - 3.1 - 15)) < 1e-9)
-  assert(Math.abs(day.entities[strong.id].energy - (80 - 4.45)) < 1e-9)
+  assert(Math.abs(day.entities[weak.id].energy - (80 - 3.4 - 15 - 1.7 * day.entities[weak.id].traveledTodayKm)) < 1e-9)
+  assert(Math.abs(day.entities[strong.id].energy - (80 - 4.75 - 1.7 * day.entities[strong.id].traveledTodayKm)) < 1e-9)
 })
 
 test('los cadáveres se crean al morir y caducan exactamente cien días después', () => {
@@ -489,7 +492,7 @@ test('comer aporta 20 de energía, aplica la tolerancia y agota el cadáver tras
   const dead = { ...world.entities[world.active[0]], ...place, died: 0 }
   const blobs = world.active.slice(1, 7).map((id, index) => {
     const individual = world.entities[id]
-    const genes = [0.5, 0.5, 0.5, 0.5]
+    const genes = [0.5, 0.5, 0.5, 0.5, 0.5]
     return { ...individual, ...place, lastReproduced: 0, energy: 50, heading: 0, genome: [genes, [...genes]],
       physiology: { ...individual.physiology, tolerances: { corpse: { value: index === 0 ? 80 : 100, days: 0, lastDay: null, lastDamage: 0 } } } }
   })
@@ -499,8 +502,8 @@ test('comer aporta 20 de energía, aplica la tolerancia y agota el cadáver tras
   const ate = advanceWorld(start, 1)
   assert.deepEqual(ate.corpses[dead.id].eaters, [first.id])
   assert.deepEqual(start.corpses[dead.id].eaters, [])
-  assert(Math.abs(ate.entities[first.id].physiology.tolerances.corpse.lastDamage - 3) < 1e-9)
-  assert(Math.abs(ate.entities[first.id].energy - (50 - 3.775 + 20 - 3)) < 1e-9)
+  assert(Math.abs(ate.entities[first.id].physiology.tolerances.corpse.lastDamage - 2.16) < 1e-9)
+  assert(Math.abs(ate.entities[first.id].energy - (50 - 4.075 + 20 - 2.16)) < 1e-9)
   const repeat = advanceWorld(ate, 1)
   assert.deepEqual(repeat.corpses[dead.id].eaters, [first.id])
   const final = advanceWorld({ ...repeat, active: [first.id, ...others.map((blob) => blob.id)] }, 1)
