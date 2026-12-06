@@ -40,20 +40,31 @@ export const primordialPatches: readonly Patch[] = [
 export type Tolerance = { value: number; days: number; lastDay: number | null; lastDamage: number }
 export type Physiology = { seed: number; tolerances: Partial<Record<ElementId, Tolerance>> }
 export type Corpse = { id: number; expires: number; eaters: number[] }
-export type BlobEncounter = { other: number; day: number; compatibility: number; damage: number }
+export type BlobEncounter = { other: number; day: number; compatibility: number; damage: number; attackReceived: number; attackDealt: number }
 
 export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
-  const width = (a[0] + b[0]) / 2
-  const tail = (a[1] + b[1]) / 2
+  const widthGene = (a[0] + b[0]) / 2
+  const tailGene = (a[1] + b[1]) / 2
+  const tail = (1 + tailGene - widthGene) / 2
+  const torso = 1 - tail
   const muscle = ((a[4] ?? 0) + (b[4] ?? 0)) / 2
   return {
-    capacity: 80 + 40 * width,
+    torso,
+    tail,
+    capacity: 80 + 40 * torso,
     energyPerKm: 2 * (1 - 0.30 * tail),
     muscle,
+    attackChance: 0.08 * muscle ** 2,
+    attackDamage: 12 * muscle,
+    territoryKm: Math.min(Math.PI * PRIMORDIAL_RADIUS_KM, 30 + 270 * (1 - muscle) ** 2),
     resistance: 0.20 * muscle,
     sizeBonus: 0.0025 * muscle,
-    maintenance: 3.1 + 1.35 * width + 0.60 * muscle,
+    maintenance: 3.1 + 1.35 * torso + 0.60 * muscle,
   }
+}
+
+export function canAttack(attacker: BlobMode, target: BlobMode) {
+  return attacker === 'asexual' ? target !== 'asexual' : target === 'asexual' || target === attacker
 }
 
 export function soupNutrients(day: number) {

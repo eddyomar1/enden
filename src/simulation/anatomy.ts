@@ -1,5 +1,6 @@
 import { phenotype } from './evolution.ts'
 import { gene, isBlob } from './world.ts'
+import { blobTraits } from './blob.ts'
 import type { Animal, BlobAnimal, Entity } from './world.ts'
 
 export type Point3 = { x: number; y: number; z: number }
@@ -35,8 +36,7 @@ export function boneLength({ points }: Bone) {
 }
 
 function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy {
-  const torso = gene(animal, 0)
-  const tail = gene(animal, 1)
+  const { torso, tail } = blobTraits(animal)
   const angle = pose * (0.28 + gene(animal, 3) * 0.82)
   const tailLength = length * (0.27 + tail * 0.22)
   const hinge = -length / 2 + tailLength
@@ -45,8 +45,8 @@ function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy 
   const radius = length * (0.018 + torso * 0.018)
   const tailPoint = (t: number, z = 0) => point(hinge - tailLength * t * Math.cos(angle), tailLength * t * Math.sin(angle), z)
   const bones: Bone[] = [
-    { id: 'core', name: 'Hueso del torso', region: 'torso', points: [point(hinge, 0, 0), point(length * 0.30, 0, height * 0.10)], radius, loci: [0] },
-    { id: 'rudder', name: 'Hueso de la cola', region: 'tail', points: [tailPoint(0), tailPoint(0.89)], radius: radius * 0.66, loci: [1, 3] },
+    { id: 'core', name: 'Hueso del torso', region: 'torso', points: [point(hinge, 0, 0), point(length * 0.30, 0, height * 0.10)], radius, loci: [0, 1] },
+    { id: 'rudder', name: 'Hueso de la cola', region: 'tail', points: [tailPoint(0), tailPoint(0.89)], radius: radius * 0.66, loci: [0, 1, 3] },
   ]
   const connectors: Bone[] = [
     { id: 'hinge', name: 'Articulación caudal', region: 'tail', points: [point(hinge, 0, -radius * 0.25), point(hinge, 0, radius * 0.25)], radius: radius * 1.36, loci: [3], tissue: 'joint' },

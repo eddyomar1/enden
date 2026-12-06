@@ -453,8 +453,8 @@ test('el contacto entre Blobs es inocuo por encima del 69 % y causa 15 de daño 
   const { world } = createLab()
   const [a, b] = world.active.map((id) => world.entities[id])
   const clone = (blob, genes) => ({ ...blob, x: 670, y: 80, energy: 80, heading: 0, lastReproduced: 0, genome: [genes, [...genes]] })
-  const weak = clone(a, [0, 0.5, 0, 0.5, 0.5])
-  const strong = clone(b, [1, 0.5, 1, 0.5, 0.5])
+  const weak = { ...clone(a, [0, 0.5, 0, 0.5, 0.5]), sex: 'female' }
+  const strong = { ...clone(b, [1, 0.5, 1, 0.5, 0.5]), sex: 'male' }
   assert.deepEqual(blobClash(clone(a, Array(5).fill(0.2)), clone(b, Array(5).fill(0.51))), { compatibility: 69, loser: a.id })
   assert.deepEqual(blobClash(clone(a, Array(5).fill(0.2)), clone(b, Array(5).fill(0.50))), { compatibility: 70, loser: null })
   assert.deepEqual(blobClash(clone(a, [0, 0, 1, 1, 0.5]), clone(b, [1, 1, 0, 0, 0.5])), { compatibility: 20, loser: null })
@@ -468,8 +468,8 @@ test('el contacto entre Blobs es inocuo por encima del 69 % y causa 15 de daño 
   }
   assert.equal(day.entities[weak.id].lastEncounter.damage, 15)
   assert.equal(day.entities[strong.id].lastEncounter.damage, 0)
-  assert(Math.abs(day.entities[weak.id].energy - (80 - 3.4 - 15 - 1.7 * day.entities[weak.id].traveledTodayKm)) < 1e-9)
-  assert(Math.abs(day.entities[strong.id].energy - (80 - 4.75 - 1.7 * day.entities[strong.id].traveledTodayKm)) < 1e-9)
+  assert(Math.abs(day.entities[weak.id].energy - (80 - 3.7375 - 15 - 1.55 * day.entities[weak.id].traveledTodayKm)) < 1e-9)
+  assert(Math.abs(day.entities[strong.id].energy - (80 - 4.4125 - 1.85 * day.entities[strong.id].traveledTodayKm)) < 1e-9)
 })
 
 test('los cadáveres se crean al morir y caducan exactamente cien días después', () => {

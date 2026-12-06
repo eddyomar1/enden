@@ -3,7 +3,7 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobTraits, breedingCosts, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
@@ -48,6 +48,7 @@ export type Animal = Organism & {
   lineage: string | null
   physiology?: Physiology
   lastEncounter?: BlobEncounter
+  territoryCenter?: Point
 }
 
 export type BlobAnimal = Animal & { species: 'blob'; physiology: Physiology }
@@ -163,11 +164,12 @@ export function mobility(world: World, animal: Animal) {
   const definition = species[animal.species]
   const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
   const condition = clamp(animal.energy / 65, 0.28, 1)
-  const flexion = animal.species === 'blob' ? 0.75 + gene(animal, 3) * 0.5 : 1
-  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * gene(animal, 1)) * growth * condition * flexion
+  const traits = isBlob(animal) ? blobTraits(animal) : null
+  const flexion = traits ? 0.75 + gene(animal, 3) * 0.5 : 1
+  const speed = definition.movement.kmPerHour * (0.65 + 0.7 * (traits?.tail ?? gene(animal, 1))) * growth * condition * flexion
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
-  const kmPerDay = isBlob(animal)
-    ? Math.min(speed * hours, Math.max(0, animal.energy) / blobTraits(animal).energyPerKm)
+  const kmPerDay = traits
+    ? Math.min(speed * hours, Math.max(0, animal.energy) / traits.energyPerKm)
     : speed * hours
   return { kmPerHour: speed, kmPerDay }
 }
@@ -805,7 +807,7 @@ function blobContact(blobby: BlobAnimal, element: ElementId, day: number, streng
   blobby.energy -= contact.damage
 }
 
-function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number) {
+function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number, inTerritory: (point: Point) => boolean) {
   if (blob.energy >= capacity * 0.91) return
   let nearest: Entity | undefined
   let closest = 2.2
@@ -816,6 +818,7 @@ function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity:
     if (latitudeSeparationKm(blob, body, PRIMORDIAL_RADIUS_KM) >= closest) continue
     const separation = distanceKm(blob, body, PRIMORDIAL_RADIUS_KM)
     if (separation >= closest) continue
+    if (!inTerritory(body)) continue
     nearest = body
     closest = separation
   }
@@ -841,24 +844,31 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
 function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
   const traits = blobTraits(blob)
   const budget = mobility(world, blob).kmPerDay
-  const scavenging = findCorpse(world, blob, corpses, traits.capacity)
+  const center = blob.territoryCenter
+  const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
+  const scavenging = findCorpse(world, blob, corpses, traits.capacity, inTerritory)
   let target: (typeof primordialPatches)[number] | undefined
   let best = 0
   for (const patch of scavenging ? [] : primordialPatches) {
     const food = elements[patch.element].food * patchStrength(patch, world.day)
-    if (food === 0) continue
+    if (food === 0 || !inTerritory(patch)) continue
     const separation = distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM)
     const trip = Math.max(0, separation - patch.radiusKm * 0.80)
-    if (trip > 11 + gene(blob, 3) * 5) continue
+    if (trip > 11 + gene(blob, 3) * 5 + 8 * (1 - traits.muscle)) continue
     const score = food - trip * 0.55
     if (score > best) { target = patch; best = score }
   }
 
   const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
   const destination = scavenging?.body ?? (direct ? target : undefined)
-  const heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
-  const travel = scavenging ? Math.min(budget, scavenging.separation) : budget * (direct ? 1 : 0.58)
-  const point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
+  let heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
+  let travel = scavenging ? Math.min(budget, scavenging.separation) : budget * (direct ? 1 : 0.58)
+  let point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
+  if (center && !inTerritory(point)) {
+    heading = bearingTo(blob, center)
+    travel = Math.min(budget, distanceKm(blob, center, PRIMORDIAL_RADIUS_KM))
+    point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
+  }
   blob.heading = heading
   blob.x = point.x
   blob.y = point.y
@@ -910,9 +920,11 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
     child.physiology = inheritTolerance(child.physiology, parent.physiology, father?.physiology)
     parent.energy -= blobTraits(parent).capacity * breedingCosts[parent.sex] / 100
     parent.lastReproduced = world.day
+    parent.territoryCenter = { x: child.x, y: child.y }
     if (father) {
       father.energy -= blobTraits(father).capacity * breedingCosts.male / 100
       father.lastReproduced = world.day
+      father.territoryCenter = parent.territoryCenter
     }
     living++
     log(world, 'nacimiento', 'Nació ' + entityLabel(child) + (clonal ? ' por reproducción asexual.' : ' por reproducción sexual.'), undefined, child.id)
@@ -942,8 +954,10 @@ function advancePrimordial(world: World) {
       const b = blobs[second]
       if (b.energy <= 0 || latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
       const interaction = blobClash(a, b)
-      recordEncounter(a, b, world.day, interaction)
-      recordEncounter(b, a, world.day, interaction)
+      const attackFromA = blobAttack(world, a, b)
+      const attackFromB = blobAttack(world, b, a)
+      recordEncounter(a, b, world.day, interaction, attackFromB, attackFromA)
+      recordEncounter(b, a, world.day, interaction, attackFromA, attackFromB)
       if (interaction.loser !== null) {
         const loser = interaction.loser === a.id ? a : b
         log(world, 'interacción', `${entityLabel(loser)} recibió ${clashDamage} de daño en un encuentro entre Blobs.`, undefined, loser.id)
@@ -959,12 +973,22 @@ function advancePrimordial(world: World) {
   world.active = world.active.filter((id) => world.entities[id].died === null)
 }
 
-function recordEncounter(blob: BlobAnimal, other: BlobAnimal, day: number, interaction: ReturnType<typeof blobClash>) {
-  const damage = interaction.loser === blob.id ? clashDamage : 0
+function blobAttack(world: World, attacker: BlobAnimal, target: BlobAnimal) {
+  if (!canAttack(attacker.sex, target.sex)) return 0
+  const { attackChance, attackDamage } = blobTraits(attacker)
+  if (attackChance === 0 || random(world) >= attackChance) return 0
+  log(world, 'interacción', `${entityLabel(attacker)} atacó a ${entityLabel(target)} e infligió ${Math.round(attackDamage * 100) / 100} puntos de daño.`, undefined, target.id)
+  return attackDamage
+}
+
+function recordEncounter(blob: BlobAnimal, other: BlobAnimal, day: number, interaction: ReturnType<typeof blobClash>, attackReceived: number, attackDealt: number) {
+  const damage = (interaction.loser === blob.id ? clashDamage : 0) + attackReceived
   blob.energy -= damage
   const previous = blob.lastEncounter
-  if (previous?.day === day && (previous.damage > damage || (previous.damage === damage && previous.compatibility <= interaction.compatibility))) return
-  blob.lastEncounter = { other: other.id, day, compatibility: interaction.compatibility, damage }
+  if (previous?.day === day && (previous.damage > damage
+    || (previous.damage === damage && previous.attackDealt > attackDealt)
+    || (previous.damage === damage && previous.attackDealt === attackDealt && previous.compatibility <= interaction.compatibility))) return
+  blob.lastEncounter = { other: other.id, day, compatibility: interaction.compatibility, damage, attackReceived, attackDealt }
 }
 
 function advanceDay(world: World) {

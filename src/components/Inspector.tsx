@@ -7,8 +7,9 @@ import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
 import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
+import { distanceKm } from '../simulation/geography.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
-import { depthAt, zones } from '../simulation/terrain.ts'
+import { depthAt, PRIMORDIAL_RADIUS_KM, zones } from '../simulation/terrain.ts'
 import { Portrait } from './Portrait.tsx'
 import { hasAnatomy } from '../simulation/anatomy.ts'
 
@@ -83,6 +84,12 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         {blob && traits && <>
           <div><dt>Reserva de energía</dt><dd>{distance.format(Math.max(0, entity.energy))} / {distance.format(traits.capacity)} puntos</dd></div>
           <div><dt>Coste de traslado</dt><dd>{distance.format(traits.energyPerKm)} puntos/km</dd></div>
+          <div><dt>Probabilidad de ataque</dt><dd>{distance.format(traits.attackChance * 100)} % por encuentro con un rival</dd></div>
+          <div><dt>Daño de ataque</dt><dd>{distance.format(traits.attackDamage)} puntos</dd></div>
+          <div><dt>Radio de territorio</dt><dd>{distance.format(traits.territoryKm)} km</dd></div>
+          <div><dt>Distancia del lugar de reproducción</dt><dd>{entity.territoryCenter
+            ? `${distance.format(distanceKm(entity, entity.territoryCenter, PRIMORDIAL_RADIUS_KM))} km · día ${entity.lastReproduced}`
+            : 'Aún sin territorio'}</dd></div>
           <div><dt>Resistencia muscular</dt><dd>{distance.format(traits.resistance * 100)} % menos daño de elementos</dd></div>
           <div><dt>Tamaño adicional por musculatura</dt><dd>+{distance.format(traits.sizeBonus * 100)} %</dd></div>
         </>}
@@ -183,7 +190,11 @@ function Tolerances({ animal, world, onSelect }: { animal: BlobAnimal; world: Wo
           <span>
             <small>Encuentro entre Blobs · día {encounter.day}</small>
             <strong>{entityLabel(other)} · {format.format(encounter.compatibility)} % compatible</strong>
-            <small>{encounter.compatibility > peacefulCompatibility ? `Tolerancia ${maxTolerance} / ${maxTolerance} · Sin daño` : `Daño recibido · ${encounter.damage} puntos`}</small>
+            <small>{encounter.compatibility > peacefulCompatibility
+              ? `Tolerancia ${maxTolerance} / ${maxTolerance} · Contacto inocuo`
+              : `Daño por contacto · ${format.format(encounter.damage - encounter.attackReceived)} puntos`}</small>
+            {encounter.attackReceived > 0 && <small>Ataque recibido · {format.format(encounter.attackReceived)} puntos</small>}
+            {encounter.attackDealt > 0 && <small>Ataque realizado · {format.format(encounter.attackDealt)} puntos</small>}
           </span><ArrowDownRight size={17} />
         </button>
       ) : <p className="field-hint">Todavía no se registran encuentros con otros Blobs.</p>}
