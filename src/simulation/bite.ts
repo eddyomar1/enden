@@ -1,15 +1,14 @@
-import { breedingCosts } from './blob.ts'
+import { blobTraits, breedingCosts } from './blob.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { species } from './species.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
-import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, log, random } from './world.ts'
+import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, isBlob, log, random } from './world.ts'
 import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
 export const attachmentDays = 10
 export const feedingDays = 5
 export const clutchSize = 10
-export const bitNutrition = 60
 export const bitColor = '#f3d686'
 
 type BiteActivity =
@@ -119,13 +118,31 @@ export function advanceBits(world: World, bites: Bite[]) {
   }
 }
 
-function fly(bite: AdultBite, target: Point) {
+function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) {
   const hours = biteTraits(bite).flightHours - bite.bite.flightHours
+  const origin = { x: bite.x, y: bite.y }
   const before = bite.traveledTodayKm
   moveTowards(bite, target, Math.min(hours * flightSpeed, Math.max(0, bite.energy - 1) / 0.15))
   const flown = bite.traveledTodayKm - before
   bite.bite.flightHours += flown / flightSpeed
   bite.energy -= flown * 0.15
+  if (flown === 0) return
+  for (const blob of blobs) {
+    if (blob.died !== null || latitudeSeparationKm(origin, blob, PRIMORDIAL_RADIUS_KM) > flown + 0.22) continue
+    const { biteCounterChance, biteCounterDamage } = blobTraits(blob)
+    if (biteCounterChance === 0) continue
+    const angle = distance(origin, blob) / PRIMORDIAL_RADIUS_KM
+    if (angle * PRIMORDIAL_RADIUS_KM > flown + 0.22) continue
+    const offset = bearingTo(origin, blob) - bite.heading
+    const along = Math.atan2(Math.sin(angle) * Math.cos(offset), Math.cos(angle)) * PRIMORDIAL_RADIUS_KM
+    const nearestPoint = destinationAt(origin, bite.heading, Math.max(0, Math.min(flown, along)), PRIMORDIAL_RADIUS_KM)
+    if (distance(nearestPoint, blob) > 0.22) continue
+    if (random(world) >= biteCounterChance) continue
+    bite.energy -= biteCounterDamage
+    log(world, 'interacción', `${entityLabel(blob)} hirió al Bite ${entityLabel(bite)} durante su vuelo.`, undefined, bite.id)
+    if (bite.energy <= 0) die(world, bite, `un contraataque de ${entityLabel(blob)}`)
+    break
+  }
 }
 
 function nearest<T extends Point>(from: Point, candidates: Iterable<T>, range = Infinity) {
@@ -188,16 +205,20 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
   const target = nearest(bite, [...carcasses, ...blobs.filter((blob) => blob.died === null && !occupied.has(blob.id))], 6)
   if (!target) {
     const heading = bite.heading + (random(world) - 0.5) * 1.4
-    fly(bite, destinationAt(bite, heading, 3, PRIMORDIAL_RADIUS_KM))
+    fly(world, bite, destinationAt(bite, heading, 3, PRIMORDIAL_RADIUS_KM), blobs)
     return
   }
-  fly(bite, target)
+  fly(world, bite, target, blobs)
   if (distance(bite, target) > 0.065 || bite.energy <= 0) return
   if (target.died !== null) {
     startFeeding(world, bite, target, world.day)
     return
   }
-  if (random(world) >= 0.08) return
+  if (!isBlob(target) || random(world) >= 0.08) return
+  if (random(world) < blobTraits(target).biteEscapeChance) {
+    log(world, 'interacción', `${entityLabel(target)} esquivó el ataque del Bite ${entityLabel(bite)}.`, undefined, target.id)
+    return
+  }
   occupied.add(target.id)
   bite.bite.activity = { kind: 'attached', host: target.id, since: world.day }
   bite.contact = { kind: 'hunt', id: target.id, day: world.day }
@@ -288,8 +309,8 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
       if (!mate) {
         const female = nearest(bite, adults.filter((other) => other.sex === 'female' && other.bite.mate === undefined && readyToLay(other, world.day)))
         if (!female) continue
-        fly(bite, female)
-        if (distance(bite, female) > 0.9) continue
+        fly(world, bite, female, blobs)
+        if (bite.died !== null || distance(bite, female) > 0.9) continue
         bite.bite.mate = female.id
         female.bite.mate = bite.id
       }
@@ -305,7 +326,7 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
       bite.bite.nextNestSearch = world.day + 4
     }
     if (!bite.bite.nest) continue
-    fly(bite, bite.bite.nest)
+    fly(world, bite, bite.bite.nest, blobs)
     if (distance(bite, bite.bite.nest) > 1e-6 || !readyToLay(bite, world.day)) continue
     layClutch(world, bite, mate, blobs)
     living += clutchSize

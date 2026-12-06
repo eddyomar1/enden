@@ -111,6 +111,8 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
             ? `${distance.format(distanceKm(entity, entity.territoryCenter, PRIMORDIAL_RADIUS_KM))} km · día ${entity.lastReproduced}`
             : 'Aún sin territorio'}</dd></div>
           <div><dt>Resistencia muscular</dt><dd>{distance.format(traits.resistance * 100)} % menos daño de elementos</dd></div>
+          <div><dt>Contraataque a un Bite en vuelo</dt><dd>{distance.format(traits.biteCounterChance * 100)} % · {distance.format(traits.biteCounterDamage)} puntos de daño</dd></div>
+          <div><dt>Probabilidad de esquivar a un Bite</dt><dd>{distance.format(traits.biteEscapeChance * 100)} % por intento</dd></div>
           <div><dt>Tamaño adicional por musculatura</dt><dd>+{distance.format(traits.sizeBonus * 100)} %</dd></div>
         </>}
         {corpse && <>
@@ -203,7 +205,7 @@ function Tolerances({ animal, world, onSelect }: { animal: BlobAnimal; world: Wo
             <div key={id}>
               <dt><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</dt>
               <dd>{entry ? <><strong>{format.format(entry.value)} / {maxTolerance}</strong>
-                <small>{entry.days ? `${entry.days} ${entry.days === 1 ? 'día' : 'días'} de contacto · último daño ${format.format(entry.lastDamage)}` : 'Heredada · sin contacto propio'}</small></> : 'Sin contacto'}</dd>
+                <small>{entry.days ? `${entry.days} ${entry.days === 1 ? 'día' : 'días'} de contacto · último daño ${format.format(entry.lastDamage)}` : 'Heredada · sin contacto propio'}</small></> : id === 'bit' ? '50 / 100 · tolerancia inicial' : 'Sin contacto'}</dd>
             </div>
           )
         })}

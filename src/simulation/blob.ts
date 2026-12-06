@@ -21,10 +21,11 @@ export const elements = {
   vent: { name: 'Surgencia termal', color: '#f58f73', food: 0, damage: 9 },
   corpse: { name: 'Cadáver de Blob', color: '#e0b39c', food: 20, damage: 12 },
   biteCorpse: { name: 'Cadáver de Bite', color: '#f0a67d', food: 20, damage: 12 },
+  bit: { name: 'Bit (larva)', color: '#f3d686', food: 60, damage: 6 },
 } as const
 
 export type ElementId = keyof typeof elements
-type Patch = Point & { element: Exclude<ElementId, 'corpse' | 'biteCorpse'>; radiusKm: number; label?: string; endDay?: number }
+type Patch = Point & { element: Exclude<ElementId, 'corpse' | 'biteCorpse' | 'bit'>; radiusKm: number; label?: string; endDay?: number }
 export const primordialPatches: readonly Patch[] = [
   { ...soupRegion, element: 'soup', label: 'Sopa' },
   { x: 795, y: 380, radiusKm: 22, element: 'biofilm', label: 'Banco lejano oriental', endDay: 200 },
@@ -60,6 +61,9 @@ export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
     attackDamage: 12 * muscle,
     territoryKm: Math.min(Math.PI * PRIMORDIAL_RADIUS_KM, 30 + 270 * (1 - muscle) ** 2),
     resistance: 0.20 * muscle,
+    biteCounterChance: 0.25 * muscle,
+    biteCounterDamage: 12 * muscle,
+    biteEscapeChance: 1 - (1 - 0.30 * muscle) * (1 - 0.35 * tail),
     sizeBonus: 0.0025 * muscle,
     maintenance: 3.1 + 1.35 * torso + 0.60 * muscle,
   }
@@ -87,6 +91,7 @@ export function createPhysiology(seed: number, id: number): Physiology {
 }
 
 function innate(physiology: Physiology, element: ElementId) {
+  if (element === 'bit') return 50
   let hash = physiology.seed
   for (const char of element) hash = Math.imul(hash ^ char.charCodeAt(0), 0x85ebca6b)
   hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d)

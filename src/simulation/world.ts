@@ -6,7 +6,7 @@ import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './ge
 import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
 import { sexualBlobMutationMultiplier } from './blob.ts'
-import { advanceBites, biteMobility, isBite, seedBites, advanceBits, bitNutrition } from './bite.ts'
+import { advanceBites, biteMobility, isBite, seedBites, advanceBits } from './bite.ts'
 import type { Bite, BiteState } from './bite.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
@@ -928,7 +928,8 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bit
   if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
   if (hunting && distanceKm(blob, hunting.bit, PRIMORDIAL_RADIUS_KM) <= 0.065) {
     const bit = hunting.bit
-    blob.energy = Math.min(traits.capacity, blob.energy + bitNutrition)
+    blob.energy = Math.min(traits.capacity, blob.energy + elements.bit.food)
+    blobContact(blob, 'bit', world.day)
     blob.contact = { kind: 'hunt', id: bit.id, day: world.day }
     bit.contact = { kind: 'preyed', id: blob.id, day: world.day }
     die(world, bit, `la caza de ${entityLabel(blob)}`)
