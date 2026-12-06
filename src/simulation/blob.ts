@@ -9,6 +9,7 @@ export const breedingCosts: Record<BlobMode, number> = { female: 10, male: 40, a
 export const soupEndDay = 100
 export const sexualBlobMutationMultiplier = 2
 export const maxTolerance = 100
+export const musclePointsPerAllele = 100
 export const peacefulCompatibility = 69
 export const clashDamage = 15
 export const corpseLifetime = 100
@@ -57,6 +58,7 @@ export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
   const torso = 1 - tail
   const rawMuscle = (a[4] ?? 0) / 2 + (b[4] ?? 0) / 2
   const muscle = Math.min(1, rawMuscle)
+  const muscleGrowth = muscle + Math.log(Math.max(1, rawMuscle))
   const widthGrowth = Math.log(Math.max(1, widthGene))
   const tailGrowth = Math.log(Math.max(1, tailGene))
   return {
@@ -67,15 +69,16 @@ export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
     thicknessGrowth: 1 + 0.65 * widthGrowth,
     energyPerKm: 2 * (1 - 0.30 * tail),
     muscle,
+    musclePoints: rawMuscle * musclePointsPerAllele,
     attackChance: 0.08 * muscle ** 2,
-    attackDamage: 12 * muscle,
+    attackDamage: 12 * muscleGrowth,
     territoryKm: Math.min(Math.PI * PRIMORDIAL_RADIUS_KM, 30 + 270 * (1 - muscle) ** 2),
     resistance: 0.20 * muscle,
     biteCounterChance: 0.25 * muscle,
-    biteCounterDamage: 12 * muscle,
+    biteCounterDamage: 12 * muscleGrowth,
     biteEscapeChance: 1 - (1 - 0.30 * muscle) * (1 - 0.35 * tail),
-    sizeBonus: 0.0025 * (muscle + Math.log(Math.max(1, rawMuscle))),
-    maintenance: 3.1 + 1.35 * torso + 0.60 * muscle + 0.8 * widthGrowth,
+    sizeBonus: 0.0025 * muscleGrowth,
+    maintenance: 3.1 + 1.35 * torso + 0.60 * muscleGrowth + 0.8 * widthGrowth,
   }
 }
 
@@ -96,8 +99,12 @@ export function blobRegion(point: Point) {
   return distanceKm(point, soupRegion, PRIMORDIAL_RADIUS_KM) <= soupRegion.radiusKm ? 'Sopa' : 'Océano primordial'
 }
 
-export function createPhysiology(seed: number, id: number): Physiology {
-  return { seed: seed ^ Math.imul(id, 0x9e3779b1), tolerances: {} }
+export function createPhysiology(seed: number, id: number, founder = false): Physiology {
+  const initial = (value: number): Tolerance => ({ value, days: 0, lastDay: null, lastDamage: 0 })
+  return {
+    seed: seed ^ Math.imul(id, 0x9e3779b1),
+    tolerances: founder ? { soup: initial(maxTolerance), biofilm: initial(70) } : {},
+  }
 }
 
 function innate(physiology: Physiology, element: ElementId) {

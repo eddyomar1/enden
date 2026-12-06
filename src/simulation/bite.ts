@@ -77,22 +77,28 @@ function larvalState(world: World, driftTo: Point): BiteState {
 }
 
 export function seedBites(world: World) {
+  const foundersPerStage = 50
+  function founderSex(): Animal['sex'] {
+    const roll = random(world)
+    return roll < 0.5 ? 'asexual' : roll < 0.75 ? 'female' : 'male'
+  }
   const firstGenome = () => {
     const birth = founderGenome(world, 'bite')
     birth.genome = [species.bite.baseline.slice(), species.bite.baseline.slice()]
     return birth
   }
-  for (const [index, sex] of (['female', 'male', 'asexual', 'female', 'male', 'asexual'] as const).entries()) {
-    const point = destinationAt(soupRegion, index * Math.PI / 3, 5 + index / 2, PRIMORDIAL_RADIUS_KM)
+  for (let index = 0; index < foundersPerStage; index++) {
+    const point = destinationAt(soupRegion, index * 2 * Math.PI / foundersPerStage, 5 + index % 6 / 2, PRIMORDIAL_RADIUS_KM)
     const adult = addBite(world, point, firstGenome(), { stage: 'adult', maturedOn: 0, fed: false, flightHours: 0 }, 50)
-    adult.sex = sex
+    adult.sex = founderSex()
     adult.lastReproduced = -species.bite.breedingInterval
   }
   const nursery = destinationAt(soupRegion, Math.PI / 2, 104, PRIMORDIAL_RADIUS_KM)
-  for (let index = 0; index < maxClutchSize; index++) {
-    addBite(world, nursery, firstGenome(), larvalState(world, { x: soupRegion.x, y: soupRegion.y }))
+  for (let index = 0; index < foundersPerStage; index++) {
+    const larva = addBite(world, nursery, firstGenome(), larvalState(world, { x: soupRegion.x, y: soupRegion.y }))
+    larva.sex = founderSex()
   }
-  log(world, 'ambiente', 'Llegaron seis Bites adultos y diez Bits de primera generación.')
+  log(world, 'ambiente', `Llegaron ${foundersPerStage} Bites adultos y ${foundersPerStage} Bits de primera generación.`)
 }
 
 function moveTowards(bite: Bite, target: Point, budget: number) {

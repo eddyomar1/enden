@@ -379,6 +379,19 @@ test('Enden 1.5 reparte cuarenta y cinco Blobs en las zonas de alimento y la res
   assert(Math.abs(4 * Math.PI * PRIMORDIAL_RADIUS_KM ** 2 - PRIMORDIAL_AREA_KM2) < 1e-9)
   const founders = world.active.map((id) => world.entities[id]).filter((entity) => entity.species === 'blob')
   assert.equal(founders.length, 45)
+  for (const blob of founders) {
+    assert.equal(blob.physiology.tolerances.soup.value, 100)
+    assert.equal(blob.physiology.tolerances.biofilm.value, 70)
+  }
+  const stages = (state, stage) => state.active.map((id) => state.entities[id])
+    .filter((entity) => entity.bite?.stage === stage).map((entity) => entity.sex)
+  for (const stage of ['adult', 'larva']) {
+    const modes = stages(world, stage)
+    assert.equal(modes.length, 50)
+    assert(modes.includes('asexual') && modes.includes('female') && modes.includes('male'))
+    assert.deepEqual(modes, stages(createScenario(world.seed, 'primordial'), stage))
+    assert.notDeepEqual(modes, stages(createScenario(world.seed + 1, 'primordial'), stage))
+  }
   const groups = ['female', 'male', 'asexual']
   assert.deepEqual(groups.map((mode) => founders.filter((blob) => blob.sex === mode).length), [15, 15, 15])
   for (const patch of primordialPatches.filter(({ element }) => element === 'soup' || element === 'biofilm')) {
@@ -537,6 +550,9 @@ test('los rasgos anatómicos del Blob superan el 100 % por edición y herencia',
   const editPair = (state, locus, value) => setAllele(setAllele(state, id, 0, locus, value), id, 1, locus, value)
   const longWorld = editPair(world, 1, 2)
   const thickWorld = editPair(world, 0, 2)
+  const strong = editPair(world, 4, 2).entities[id]
+  assert.equal(blobTraits(strong).musclePoints, 200)
+  assert(blobTraits(strong).biteCounterDamage > 12)
   const shape = (state) => {
     const blob = state.entities[id]
     const size = individualSize(state, blob)

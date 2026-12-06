@@ -5,7 +5,7 @@ import { habitatLabels, isApex, isBasal, scenarioSpecies, species } from '../sim
 import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, isBlob, mobility, offspringDispersalKm, plantReproductionBoost, sexLabels } from '../simulation/world.ts'
 import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
 import { isGuardingGestation } from '../simulation/world.ts'
-import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, isOpenBlobAllele, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
+import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, isOpenBlobAllele, maxTolerance, musclePointsPerAllele, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
 import { attachmentDays, biteTraits, feedingDays, isBite } from '../simulation/bite.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
@@ -31,10 +31,12 @@ export function percent(value: number) {
   return Math.round(value * 100) + ' %'
 }
 
-function Meter({ label, value, color }: { label: string; value: number; color?: string }) {
+const pointFormat = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
+
+function Meter({ label, value, color, reading }: { label: string; value: number; color?: string; reading?: string }) {
   return (
     <div className="meter">
-      <div><span>{label}</span><strong>{percent(value)}</strong></div>
+      <div><span>{label}</span><strong>{reading ?? percent(value)}</strong></div>
       <div className="meter-track"><i style={{ width: percent(value), backgroundColor: color }} /></div>
     </div>
   )
@@ -68,11 +70,11 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <div className="meter-list">
         {entity.kind === 'fauna' ? (
           <>
-            {bite?.stage !== 'larva' && <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))} />}
+            {bite?.stage !== 'larva' && <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))}
+              reading={traits ? `${distance.format(Math.max(0, entity.energy))} / ${distance.format(traits.capacity)} puntos` : undefined} />}
             {bite?.stage === 'larva' && development
               ? <Meter label="Desarrollo larvario" value={Math.min(1, ageOf(world, entity) / development.maturityDays)} />
               : <Meter label={definition.genes[2]} value={gene(entity, 2)} color="#92bd8c" />}
-            {traits && <Meter label="Fuerza muscular" value={traits.muscle} />}
             {!marine && diet?.mode === 'herbivore' && <Meter label="Carga de compuesto" value={entity.load} color="#d1a466" />}
           </>
         ) : (
@@ -101,11 +103,11 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
                 : bite.nest ? 'De camino a la puesta' : bite.fed ? 'Puede buscar pareja o un lugar de puesta' : 'Busca un Blob o su cadáver'}</dd></div>}
           </>}
         </>}
-        {blob && <div><dt>Coste reproductivo</dt><dd>{breedingCosts[entity.sex]} % de la energía máxima</dd></div>}
+        {blob && traits && <div><dt>Coste reproductivo</dt><dd>{distance.format(traits.capacity * breedingCosts[entity.sex] / 100)} puntos de energía</dd></div>}
         {blob && entity.died === null && entity.gestation && <div><dt>Gestación</dt><dd>{entity.gestation.due - world.day} días hasta el parto · traslado al 50 %</dd></div>}
         {blob && entity.died === null && isGuardingGestation(world, entity) && <div><dt>Defensa durante la gestación</dt><dd>50 % de probabilidad de matar a un Bite al contacto</dd></div>}
         {blob && traits && <>
-          <div><dt>Reserva de energía</dt><dd>{distance.format(Math.max(0, entity.energy))} / {distance.format(traits.capacity)} puntos</dd></div>
+          <div><dt>Fuerza muscular</dt><dd>{distance.format(traits.musclePoints)} puntos</dd></div>
           <div><dt>Coste de traslado</dt><dd>{distance.format(traits.energyPerKm)} puntos/km</dd></div>
           <div><dt>Probabilidad de ataque</dt><dd>{distance.format(traits.attackChance * 100)} % por encuentro con un rival</dd></div>
           <div><dt>Daño de ataque</dt><dd>{distance.format(traits.attackDamage)} puntos</dd></div>
@@ -208,7 +210,7 @@ function Tolerances({ animal, world, onSelect }: { animal: BlobAnimal; world: Wo
             <div key={id}>
               <dt><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</dt>
               <dd>{entry ? <><strong>{format.format(entry.value)} / {maxTolerance}</strong>
-                <small>{entry.days ? `${entry.days} ${entry.days === 1 ? 'día' : 'días'} de contacto · último daño ${format.format(entry.lastDamage)}` : 'Heredada · sin contacto propio'}</small></> : id === 'bit' ? '50 / 100 · tolerancia inicial' : 'Sin contacto'}</dd>
+                <small>{entry.days ? `${entry.days} ${entry.days === 1 ? 'día' : 'días'} de contacto · último daño ${format.format(entry.lastDamage)}` : animal.parents ? 'Heredada · sin contacto propio' : 'Tolerancia inicial'}</small></> : id === 'bit' ? '50 / 100 · tolerancia inicial' : 'Sin contacto'}</dd>
             </div>
           )
         })}
@@ -230,13 +232,22 @@ function Tolerances({ animal, world, onSelect }: { animal: BlobAnimal; world: Wo
   )
 }
 
+function muscleAllele(entity: Entity, locus: number) {
+  return entity.species === 'blob' && locus === 4
+}
+
+function formatAllele(entity: Entity, locus: number, value: number) {
+  return muscleAllele(entity, locus) ? pointFormat.format(value * musclePointsPerAllele) + ' puntos' : percent(value)
+}
+
 function AlleleEditor({ entity, locus, save }: { entity: Entity; locus: number; save: Props['onEdit'] }) {
   const [strand, setStrand] = useState<0 | 1>(0)
-  const [draft, setDraft] = useState(entity.genome[0][locus])
+  const units = muscleAllele(entity, locus) ? musclePointsPerAllele : 1
+  const [draft, setDraft] = useState(entity.genome[0][locus] * units)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    save(entity.id, strand, locus, draft)
+    save(entity.id, strand, locus, draft / units)
   }
 
   return (
@@ -245,15 +256,15 @@ function AlleleEditor({ entity, locus, save }: { entity: Entity; locus: number; 
         <select value={strand} onChange={(event) => {
           const next = event.target.value === '1' ? 1 : 0
           setStrand(next)
-          setDraft(entity.genome[next][locus])
+          setDraft(entity.genome[next][locus] * units)
         }}><option value="0">A</option><option value="1">B</option></select>
       </label>
-      <label className="field"><span>Valor del alelo{Number.isFinite(draft) ? ` · ${percent(draft)}` : ''}</span>
+      <label className="field"><span>Valor del alelo{Number.isFinite(draft) ? ` · ${formatAllele(entity, locus, draft / units)}` : ''}</span>
         {isOpenBlobAllele(entity.species, locus)
           ? <input type="number" min="0" step="any" required value={Number.isNaN(draft) ? '' : draft} onChange={(event) => setDraft(event.target.valueAsNumber)} />
           : <input type="range" min="0" max="1" step="0.01" value={draft} onChange={(event) => setDraft(Number(event.target.value))} />}
       </label>
-      <button type="submit" className="quiet-button" disabled={entity.genome[strand][locus] === draft}>Aplicar alelo</button>
+      <button type="submit" className="quiet-button" disabled={entity.genome[strand][locus] * units === draft}>Aplicar alelo</button>
     </form>
   )
 }
@@ -314,12 +325,12 @@ function Genotype({ world, entity, onSelect, onEdit }: {
       </div>
       {definition.genes.map((name, locus) => (
         <details className="gene" key={name}>
-          <summary><span>{name}</span><strong>{percent(gene(entity, locus))}</strong></summary>
+          <summary><span>{name}</span><strong>{formatAllele(entity, locus, gene(entity, locus))}</strong></summary>
           <p>{definition.descriptions[locus]}</p>
           <div className="gene-alleles">
             {entity.genome.map((strand, index) => (
               <div key={index}>
-                <span>{index === 0 ? 'A' : 'B'} · {percent(strand[locus])}</span>
+                <span>{index === 0 ? 'A' : 'B'} · {formatAllele(entity, locus, strand[locus])}</span>
                 {entity.mutations[index].includes(locus) && <span className="mutation-label">Mutó al nacer</span>}
                 {entity.edits[index].includes(locus) && <span className="mutation-label">Editado en el laboratorio</span>}
               </div>

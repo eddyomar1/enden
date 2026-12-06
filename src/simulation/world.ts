@@ -324,7 +324,7 @@ export function addEntity(world: World, id: SpeciesId, point: Point, birth: Birt
         load: 0, sex: random(world) < 0.5 ? 'female' : 'male',
         heading: between(world, 0, Math.PI * 2), destination: null, traveledTodayKm: 0, traveledTotalKm: 0,
         lineage: isBasal(id) ? id : null,
-        ...(id === 'blob' ? { physiology: createPhysiology(world.seed, common.id) } : {}),
+        ...(id === 'blob' ? { physiology: createPhysiology(world.seed, common.id, birth.parents === null) } : {}),
       }
     : { ...common, kind: 'flora', species: id, biomass: age ? between(world, 0.55, 1) : 0.22, defense: 0, lastFacilitation: null }
   world.entities[entity.id] = entity
