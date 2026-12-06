@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { advanceWorld, createWorld } from '../.test-build/world.js'
+import { biteTraits, clutchSize } from '../.test-build/bite.js'
+import { patchStrength, primordialPatches } from '../.test-build/blob.js'
+import { destinationAt, distanceKm } from '../.test-build/geography.js'
+import { PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
+
+function isolate(world, individuals, corpses = {}, history = []) {
+  return {
+    ...world,
+    active: individuals.map(({ id }) => id),
+    entities: Object.fromEntries([...history, ...individuals].map((entity) => [entity.id, entity])),
+    corpses,
+  }
+}
+
+function founders() {
+  const world = createWorld(42061, 'primordial')
+  const fauna = Object.values(world.entities)
+  return {
+    world,
+    blob: fauna.find((entity) => entity.species === 'blob'),
+    male: fauna.find((entity) => entity.bite?.stage === 'adult' && entity.sex === 'male'),
+    female: fauna.find((entity) => entity.bite?.stage === 'adult' && entity.sex === 'female'),
+    bit: fauna.find((entity) => entity.bite?.stage === 'larva'),
+  }
+}
+
+test('un Bit fundador se convierte en Bite al día 50 y solo las larvas son presa viva', () => {
+  const { world, blob, bit } = founders()
+  const larva = { ...bit, x: soupRegion.x, y: soupRegion.y, bite: { stage: 'larva', driftTo: soupRegion } }
+  const hunter = { ...blob, x: larva.x, y: larva.y, energy: 45 }
+  const firstMeal = advanceWorld(isolate(world, [hunter, larva]), 1)
+  assert.equal(firstMeal.entities[bit.id].died, 1)
+  assert.equal(firstMeal.entities[blob.id].contact.id, bit.id)
+  assert(!firstMeal.corpses[bit.id])
+
+  const day49 = advanceWorld(isolate(world, [larva]), 49)
+  assert.equal(day49.entities[bit.id].bite.stage, 'larva')
+  const day50 = advanceWorld({ ...day49, active: [hunter.id, bit.id], entities: { ...day49.entities, [hunter.id]: { ...hunter, born: 45 } } }, 1)
+  assert.equal(day50.entities[bit.id].bite.stage, 'adult')
+  assert.equal(day50.entities[bit.id].died, null)
+  assert.equal(day49.entities[bit.id].bite.stage, 'larva')
+})
+
+test('la adhesión mata en el día diez y reserva el cadáver durante cinco días', () => {
+  const { world, blob, male } = founders()
+  const host = { ...blob, x: soupRegion.x, y: soupRegion.y }
+  const predator = { ...male, x: host.x, y: host.y, bite: {
+    ...male.bite, activity: { kind: 'attached', host: host.id, since: 0 },
+  } }
+  const day9 = advanceWorld(isolate(world, [host, predator]), 9)
+  assert.equal(day9.entities[host.id].died, null)
+  const day10 = advanceWorld(day9, 1)
+  assert.equal(day10.entities[host.id].died, 10)
+  assert.equal(day10.corpses[host.id].reservedBy, predator.id)
+  const day14 = advanceWorld(day10, 4)
+  assert.equal(day14.corpses[host.id].reservedBy, predator.id)
+  const day15 = advanceWorld(day14, 1)
+  assert.equal(day15.corpses[host.id], undefined)
+  assert.equal(day15.entities[predator.id].bite.fed, true)
+
+  const premature = advanceWorld(isolate(world, [{ ...host, born: -220 }, predator]), 1)
+  assert.equal(premature.entities[host.id].died, 1)
+  assert.equal(premature.entities[predator.id].bite.activity.since, 1)
+  assert.equal(advanceWorld(premature, 5).corpses[host.id], undefined)
+})
+
+test('un Bite reserva cadáveres encontrados y su propio cadáver puede alimentar a un Blob', () => {
+  const { world, blob, male } = founders()
+  const body = { ...blob, x: soupRegion.x, y: soupRegion.y, died: 0 }
+  const scavenger = { ...male, x: body.x, y: body.y }
+  const day1 = advanceWorld(isolate(world, [scavenger], { [body.id]: { id: body.id, expires: 100, eaters: [] } }, [body]), 1)
+  assert.equal(day1.corpses[body.id].reservedBy, scavenger.id)
+  assert.equal(day1.entities[scavenger.id].bite.activity.since, 1)
+  assert.equal(advanceWorld(day1, 5).corpses[body.id], undefined)
+
+  const rival = Object.values(world.entities).find((entity) => entity.species === 'blob' && entity.id !== body.id)
+  const hungryRival = { ...rival, x: body.x, y: body.y, energy: 50 }
+  const guarded = advanceWorld({
+    ...day1, active: [...day1.active, rival.id], entities: { ...day1.entities, [rival.id]: hungryRival },
+  }, 1)
+  assert.deepEqual(guarded.corpses[body.id].eaters, [])
+  assert.equal(guarded.corpses[body.id].reservedBy, scavenger.id)
+
+  const biteBody = { ...scavenger, died: 0 }
+  const hungry = { ...blob, x: biteBody.x, y: biteBody.y, energy: 50 }
+  const ate = advanceWorld(isolate(world, [hungry], { [biteBody.id]: { id: biteBody.id, expires: 100, eaters: [] } }, [biteBody]), 1)
+  assert.deepEqual(ate.corpses[biteBody.id].eaters, [hungry.id])
+  assert(ate.entities[hungry.id].physiology.tolerances.biteCorpse)
+})
+
+test('la puesta sexual o asexual tiene diez larvas a cien kilómetros o más de todos los Blobs vivos', () => {
+  const { world, blob, male, female } = founders()
+  const nest = destinationAt(soupRegion, Math.PI, 120, PRIMORDIAL_RADIUS_KM)
+  const host = { ...blob, x: soupRegion.x, y: soupRegion.y }
+  const ready = (parent) => ({ ...parent, ...nest, energy: 100, bite: { ...parent.bite, fed: true } })
+  for (const parents of [[ready(male), ready(female)], [{ ...ready(female), sex: 'asexual' }]]) {
+    const start = isolate({ ...world, mutationRate: 1 }, [host, ...parents])
+    const next = advanceWorld(start, 1)
+    const offspring = Object.values(next.entities).filter((entity) => entity.bite?.stage === 'larva')
+    assert.equal(offspring.length, clutchSize)
+    for (const bit of offspring) {
+      assert(distanceKm(bit, next.entities[host.id], PRIMORDIAL_RADIUS_KM) >= 100)
+      assert.equal(bit.parents.length, parents.length)
+      assert.deepEqual(bit.mutations, [[0, 1, 2], [0, 1, 2]])
+    }
+    assert(offspring.some((bit) => biteTraits(bit).maturityDays !== 50))
+    assert(offspring.some((bit) => biteTraits(bit).nestDistanceKm > 100))
+    assert(offspring.some((bit) => biteTraits(bit).flightHours !== 14))
+  }
+
+  const rival = Object.values(world.entities).find((entity) => entity.species === 'blob' && entity.id !== host.id)
+  const opposite = destinationAt(host, 0, Math.PI * PRIMORDIAL_RADIUS_KM, PRIMORDIAL_RADIUS_KM)
+  const layingAdult = { ...ready(female), sex: 'asexual' }
+  const waiting = advanceWorld(isolate(world, [host, { ...rival, ...opposite }, layingAdult]), 1)
+  assert.equal(waiting.nextId, world.nextId)
+  assert.equal(waiting.entities[layingAdult.id].bite.fed, true)
+})
+
+test('el biofilm de cada banco desaparece cien días después del anterior', () => {
+  const banks = primordialPatches.filter((patch) => patch.element === 'biofilm')
+  assert.deepEqual(banks.map((patch) => patch.endDay), [200, 300, 400, 500, 600, 700, 800])
+  for (const bank of banks) {
+    assert.equal(patchStrength(bank, bank.endDay - 1), 1)
+    assert.equal(patchStrength(bank, bank.endDay), 0)
+  }
+})

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { species } from '../simulation/species.ts'
 import { gene } from '../simulation/world.ts'
+import { bitColor, isBite } from '../simulation/bite.ts'
 import type { Animal, Entity } from '../simulation/world.ts'
 import { phenotype } from '../simulation/evolution.ts'
 import { buildAnatomy, hasAnatomy } from '../simulation/anatomy.ts'
@@ -228,7 +229,7 @@ export function Portrait({ entity, lengthM }: { entity: Entity; lengthM?: number
     if (!ctx) return
     ctx.setTransform(2, 0, 0, 2, 0, 0)
     ctx.clearRect(0, 0, 320, 151)
-    const color = species[entity.species].color
+    const color = isBite(entity) && entity.bite.stage === 'larva' ? bitColor : species[entity.species].color
     ctx.save()
     ctx.strokeStyle = color + '26'
     ctx.lineWidth = 0.8
@@ -242,6 +243,21 @@ export function Portrait({ entity, lengthM }: { entity: Entity; lengthM?: number
     }
     line(ctx, 'M16 76 h13 M291 76 h13 M160 3 v9 M160 139 v9', color + '50', 1)
     ctx.globalAlpha = entity.died === null ? 1 : 0.53
+    if (isBite(entity)) {
+      if (entity.bite.stage === 'larva') {
+        fill(ctx, 'M76 95 Q110 103 131 82 Q140 44 182 48 Q206 50 214 70 Q219 90 200 103 Q175 119 139 103 Q103 113 76 95Z', color)
+        line(ctx, 'M133 81 Q145 83 149 105 M153 62 Q169 74 168 109 M176 52 Q189 67 189 106', '#977243', 2)
+        fill(ctx, 'M200 68 a3 3 0 1 0 0.1 0Z', '#283239')
+      } else {
+        fill(ctx, 'M166 69 Q72 15 34 45 Q66 92 152 86 M166 81 Q78 132 44 115 Q81 78 156 73', '#f8c495b9')
+        line(ctx, 'M148 78 Q91 57 52 47 M151 83 Q93 105 61 111', '#b97662', 1.7)
+        fill(ctx, 'M92 78 Q145 53 191 66 Q215 58 227 69 Q234 85 214 94 Q164 105 92 84Z', color)
+        line(ctx, 'M213 89 l27 7 -16 -15 M213 67 Q237 60 256 43', '#ffe1ae', 2)
+        fill(ctx, 'M214 69 a4 4 0 1 0 0.1 0Z', '#293139')
+      }
+      ctx.restore()
+      return
+    }
     if (hasAnatomy(entity)) {
       const model = buildAnatomy(entity, (lengthM ?? 0.1) * 100, entity.species === 'blob' ? 0.25 : 0)
       renderAnatomy(ctx, model, { width: 320, height: 151, reference: entity.species === 'blob' ? 8 : 12, camera: defaultAnatomyCamera, layer: 'body' })

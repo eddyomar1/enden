@@ -1,5 +1,5 @@
 import {
-  ArrowRight, CloudRain, FlaskConical, GitFork, RotateCcw, Route, SlidersHorizontal, Sprout, Sun, X,
+  ArrowRight, CloudRain, FlaskConical, GitFork, RotateCcw, Route, SlidersHorizontal, Sprout, Sun, Waves, X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -166,7 +166,8 @@ export function Guide({ scenario, reset }: { scenario: Scenario; reset: () => vo
     <>
       <ol className="guide-steps">
         {scenario === 'primordial' ? <>
-          <li><Sprout size={22} /><div><strong>Sal de la Sopa</strong><p>Los Blobs buscan nutrientes por su cuenta. La reserva inicial se agota el día 100. La capa Elementos señala dónde hay biofilm, sales y surgencias.</p></div></li>
+          <li><Sprout size={22} /><div><strong>Sigue las fuentes de alimento</strong><p>La Sopa se agota el día 100. A partir del día 200 desaparece un banco de biofilm cada cien días. La capa Elementos muestra los que siguen activos.</p></div></li>
+          <li><Waves size={22} /><div><strong>Observa la metamorfosis</strong><p>En Poblaciones, abre Bit / Bite para seguir las larvas y los adultos. El inspector muestra cuánto falta para madurar o cuánto lleva el Bite adherido a un Blob.</p></div></li>
           <li><FlaskConical size={22} /><div><strong>Observa un Blob</strong><p>Abre Tolerancias para ver qué contactos le hacen daño y Explorar anatomía para mover su única articulación.</p></div></li>
         </> : <>
         <li><Sprout size={22} /><div><strong>Sigue un linaje</strong><p>En Genoma puedes comparar dos criaturas ancestrales o sus descendientes. En Poblaciones aparecen las especies separadas por incompatibilidad reproductiva.</p></div></li>

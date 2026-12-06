@@ -11,7 +11,8 @@ import type { World } from '../simulation/world.ts'
 import { fitCamera, primordialCamera, surfaceTexture } from './atlas.ts'
 import type { Camera, Layer } from './atlas.ts'
 import { createGlobe, globeView, pickSurface, project } from './planet.ts'
-import { elements, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { elements, patchStrength, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { bitColor, isBite } from '../simulation/bite.ts'
 
 const layers = [
   { id: 'terrain', label: 'Terreno', icon: Layers },
@@ -110,7 +111,9 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       const data = state.current
       if (!ctx || width === 0 || height === 0) return
       const soupChanged = primordial && Math.min(soupEndDay, previousWorld?.day ?? -1) !== Math.min(soupEndDay, data.world.day)
-      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen || soupChanged
+      const bankChanged = primordial && primordialPatches.some(({ endDay }) =>
+        endDay !== undefined && ((previousWorld?.day ?? -1) >= endDay) !== (data.world.day >= endDay))
+      if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen || soupChanged || bankChanged
         || (!primordial && data.layer !== 'terrain' && previousWorld !== data.world)) {
         surfaceTexture(data.world, data.layer, texture)
         globe.texture(texture)
@@ -168,7 +171,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
       const cellHeight = width < 600 ? 66 : 45
       const progress = reducedMotion ? 1 : Math.min(1, (now - time.current) / 275)
       const nextPositions = new Map<number, Point>()
-      for (const { id } of Object.values(data.world.corpses)) {
+      for (const { id, reservedBy } of Object.values(data.world.corpses)) {
         if (currentCamera.current.scale < clusterZoom && id !== data.selected) continue
         const body = data.world.entities[id]
         const screen = project(view, body)
@@ -176,7 +179,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         const size = data.actualSize ? individualSize(data.world, body).lengthM * screen.pxPerMeter : 8
         if (size < 0.75 && id !== data.selected) continue
         const span = Math.max(2, Math.min(8, size / 2))
-        ctx.strokeStyle = id === data.selected ? '#ffdfb5' : elements.corpse.color
+        ctx.strokeStyle = id === data.selected ? '#ffdfb5' : body.species === 'bite' || reservedBy !== undefined ? elements.biteCorpse.color : elements.corpse.color
         ctx.lineWidth = id === data.selected ? 2 : 1.5
         ctx.beginPath()
         ctx.moveTo(screen.x - span, screen.y - span)
@@ -208,7 +211,8 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         if (size < 0.75 && id !== data.selected) continue
         const markerRadius = size / 2
         const traits = entity.kind === 'fauna' && isBasal(entity.species) ? phenotype(entity) : null
-        const color = traits?.color ?? species[entity.species].color
+        const bite = isBite(entity) ? entity.bite : null
+        const color = bite?.stage === 'larva' ? bitColor : traits?.color ?? species[entity.species].color
         ctx.fillStyle = color
         ctx.beginPath()
         if (entity.kind === 'flora') {
@@ -216,6 +220,12 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           ctx.lineTo(screen.x + markerRadius, screen.y)
           ctx.lineTo(screen.x, screen.y + markerRadius)
           ctx.lineTo(screen.x - markerRadius, screen.y)
+          ctx.closePath()
+        } else if (bite?.stage === 'adult') {
+          ctx.moveTo(screen.x - markerRadius * 1.35, screen.y - markerRadius)
+          ctx.lineTo(screen.x, screen.y - markerRadius * 0.25)
+          ctx.lineTo(screen.x + markerRadius * 1.35, screen.y - markerRadius)
+          ctx.lineTo(screen.x, screen.y + markerRadius)
           ctx.closePath()
         } else {
           ctx.ellipse(screen.x, screen.y, markerRadius, markerRadius * (traits?.bodyRatio ?? 0.58), 0, 0, Math.PI * 2)
@@ -250,7 +260,9 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
         nextMarkers.push({ ...screen, position: group.position, radius })
       }
       if (currentCamera.current.scale < (primordial ? 10 : 5)) {
-        const visibleLabels = primordial ? primordialLabels : labels
+        const visibleLabels = primordial ? primordialLabels.filter((patch) =>
+          (patch.element === 'soup' || patchStrength(patch, data.world.day) > 0)
+          && (patch.element !== 'biofilm' || currentCamera.current.scale >= 3)) : labels
         for (const label of visibleLabels) {
           const screen = project(view, label)
           if (!screen) continue
@@ -422,7 +434,8 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           if (zone) onCamera({ center: { x: zone.x, y: zone.y }, scale: 5 })
         }}>
           <option value="" disabled>Ir a una región</option>
-          {primordial ? primordialPatches.filter((patch) => patch.label).map((patch) => <option key={patch.label} value={patch.label}>{patch.label}</option>) : <>
+          {primordial ? primordialPatches.filter((patch) => patch.label && (patch.element === 'soup' || patchStrength(patch, world.day) > 0))
+            .map((patch) => <option key={patch.label} value={patch.label}>{patch.label}</option>) : <>
             <option value="origin">Costa de Bruma · Origen</option><option value="valley">Isla de Bruma</option>
             <option value="island">Isla del Junco</option><option value="nacre">Isla de Nácar</option>
           </>}
@@ -440,7 +453,10 @@ export function EcosystemMap({ world, selected, onSelect, camera, onCamera }: Pr
           {layer === 'chemistry' && !primordial && <p>Brillo ámbar según la concentración del compuesto.</p>}
           <ul>
             {scenarioSpecies[world.scenario].filter((id) => habitat === 'all' || species[id].habitat === habitat).map((id) => (
-              <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
+              id === 'bite' ? [
+                <li key="bit"><i className="legend-dot" style={{ backgroundColor: bitColor }} />Bit · larva acuática</li>,
+                <li key="bite"><i className="legend-dot" style={{ backgroundColor: species.bite.color }} />Bite · adulto volador</li>,
+              ] : <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
             ))}
             {primordial && (Object.keys(elements) as (keyof typeof elements)[]).map((id) => (
               <li key={id}><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</li>

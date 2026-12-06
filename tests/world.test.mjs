@@ -377,7 +377,7 @@ test('Enden 1.5 abre en la Sopa con veinte Blobs y la reserva se agota el día 1
   assert.equal(world.scenario, 'primordial')
   assert.equal(PRIMORDIAL_AREA_KM2, 30_000)
   assert(Math.abs(4 * Math.PI * PRIMORDIAL_RADIUS_KM ** 2 - PRIMORDIAL_AREA_KM2) < 1e-9)
-  const founders = world.active.map((id) => world.entities[id])
+  const founders = world.active.map((id) => world.entities[id]).filter((entity) => entity.species === 'blob')
   assert.equal(founders.length, 20)
   assert(founders.every((blob) => blob.species === 'blob' && blobRegion(blob) === 'Sopa'))
   assert.deepEqual(['female', 'male', 'asexual'].map((mode) => founders.filter((blob) => blob.sex === mode).length), [5, 5, 10])
@@ -394,9 +394,9 @@ test('Enden 1.5 abre en la Sopa con veinte Blobs y la reserva se agota el día 1
   assert.equal(soupNutrients(100), 0)
   assert.equal(soupNutrients(120), 0)
   const after = advanceWorld(world, 105)
-  assert(after.active.some((id) => after.entities[id].physiology.tolerances.biofilm))
+  assert(after.active.some((id) => after.entities[id].physiology?.tolerances.biofilm))
   assert(after.interventions.some((entry) => entry.day === 100 && /agotaron/.test(entry.text)))
-  assert(Object.values(after.entities).every((entity) => (entity.physiology.tolerances.soup?.lastDay ?? -1) < 100))
+  assert(Object.values(after.entities).every((entity) => (entity.physiology?.tolerances.soup?.lastDay ?? -1) < 100))
 })
 
 test('la tolerancia es individual, sube una vez por día de contacto y reduce el daño', () => {

@@ -2,6 +2,7 @@ import { isBasal, species } from './species.ts'
 import type { SpeciesId } from './species.ts'
 import { phenotype } from './evolution.ts'
 import { blobTraits } from './blob.ts'
+import { biteTraits, isBite } from './bite.ts'
 export { PLANET_RADIUS_KM } from './terrain.ts'
 import { ageOf, gene, isBlob } from './world.ts'
 import type { Entity, World } from './world.ts'
@@ -9,6 +10,7 @@ import type { Entity, World } from './world.ts'
 // Referencias de diseño para individuos adultos de las especies ficticias.
 export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> = {
   blob: { massKg: 0.018, lengthM: 0.08 },
+  bite: { massKg: 0.045, lengthM: 0.14 },
   crawler: { massKg: 0.075, lengthM: 0.13 },
   swimmer: { massKg: 0.039, lengthM: 0.10 },
   axial: { massKg: 0.024, lengthM: 0.10 },
@@ -29,6 +31,11 @@ export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> =
 
 export function individualSize(world: World, entity: Entity) {
   const adult = adultSize[entity.species]
+  if (isBite(entity)) {
+    if (entity.bite.stage === 'adult') return adult
+    const progress = Math.min(1, ageOf(world, entity) / biteTraits(entity).maturityDays)
+    return { massKg: 0.001 + 0.005 * progress, lengthM: 0.016 + 0.024 * progress }
+  }
   const maturity = species[entity.species].maturity
   const growth = entity.kind === 'flora' ? entity.biomass : 0.16 + 0.84 * Math.min(1, ageOf(world, entity) / maturity)
   if (entity.kind === 'fauna' && isBasal(entity.species)) {

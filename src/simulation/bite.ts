@@ -1,0 +1,313 @@
+import { breedingCosts } from './blob.ts'
+import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
+import { species } from './species.ts'
+import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
+import type { Point } from './terrain.ts'
+import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, log, random } from './world.ts'
+import type { Animal, BlobAnimal, Entity, World } from './world.ts'
+
+export const attachmentDays = 10
+export const feedingDays = 5
+export const clutchSize = 10
+export const bitNutrition = 36
+export const bitColor = '#f3d686'
+
+type BiteActivity =
+  | { kind: 'attached'; host: number; since: number }
+  | { kind: 'feeding'; corpse: number; since: number }
+
+type Adult = {
+  stage: 'adult'
+  maturedOn: number
+  flightHours: number
+  fed: boolean
+  activity?: BiteActivity
+  mate?: number
+  nest?: Point
+  nextNestSearch?: number
+}
+
+export type BiteState = { stage: 'larva'; driftTo: Point } | Adult
+export type Bite = Animal & { species: 'bite'; bite: BiteState }
+type AdultBite = Bite & { bite: Adult }
+
+const flightSpeed = species.bite.movement.kmPerHour
+const maximumClutchPopulation = 400
+const distance = (a: Point, b: Point) => distanceKm(a, b, PRIMORDIAL_RADIUS_KM)
+const antipodeKm = Math.PI * PRIMORDIAL_RADIUS_KM
+
+export function isBite(entity: Entity): entity is Bite {
+  return entity.kind === 'fauna' && entity.species === 'bite' && entity.bite !== undefined
+}
+
+function isAdult(entity: Entity): entity is AdultBite {
+  return isBite(entity) && entity.bite.stage === 'adult'
+}
+
+export function biteTraits(bite: Bite) {
+  return {
+    maturityDays: Math.round(35 + 30 * gene(bite, 0)),
+    nestDistanceKm: Math.max(100, 75 + 50 * gene(bite, 1)),
+    flightHours: 6 + 16 * gene(bite, 2),
+  }
+}
+
+function currentKmPerDay(bit: Bite) {
+  return 1.6 + (bit.id % clutchSize) * 0.18
+}
+
+export function biteMobility(bite: Bite) {
+  if (bite.bite.stage === 'larva') {
+    const drift = currentKmPerDay(bite)
+    return { kmPerDay: drift, kmPerHour: drift / 24 }
+  }
+  if (bite.bite.activity) return { kmPerDay: 0, kmPerHour: 0 }
+  return { kmPerDay: flightSpeed * biteTraits(bite).flightHours, kmPerHour: flightSpeed }
+}
+
+function addBite(world: World, point: Point, birth: ReturnType<typeof founderGenome>, state: BiteState, age = 0): Bite {
+  const animal = addEntity(world, 'bite', point, birth, age) as Animal
+  return Object.assign(animal, { species: 'bite' as const, bite: state })
+}
+
+export function seedBites(world: World) {
+  const firstGenome = () => {
+    const birth = founderGenome(world, 'bite')
+    // Founders share the 50-day development and 100-km nesting baseline.
+    for (const strand of birth.genome) strand[0] = strand[1] = 0.5
+    return birth
+  }
+  for (const [index, sex] of (['female', 'male', 'asexual', 'female', 'male', 'asexual'] as const).entries()) {
+    const point = destinationAt(soupRegion, index * Math.PI / 3, 5 + index / 2, PRIMORDIAL_RADIUS_KM)
+    const adult = addBite(world, point, firstGenome(), { stage: 'adult', maturedOn: 0, fed: false, flightHours: 0 }, 50)
+    adult.sex = sex
+    adult.lastReproduced = -species.bite.breedingInterval
+  }
+  const nursery = destinationAt(soupRegion, Math.PI / 2, 104, PRIMORDIAL_RADIUS_KM)
+  for (let index = 0; index < clutchSize; index++) {
+    addBite(world, nursery, firstGenome(), { stage: 'larva', driftTo: { x: soupRegion.x, y: soupRegion.y } })
+  }
+  log(world, 'ambiente', 'Llegaron seis Bites adultos y diez Bits de primera generación.')
+}
+
+function moveTowards(bite: Bite, target: Point, budget: number) {
+  const separation = distance(bite, target)
+  const travel = Math.min(separation, budget)
+  if (travel === 0) return
+  const heading = bearingTo(bite, target)
+  const point = travel === separation ? target : destinationAt(bite, heading, travel, PRIMORDIAL_RADIUS_KM)
+  bite.x = point.x
+  bite.y = point.y
+  bite.heading = heading
+  bite.traveledTodayKm += travel
+  bite.traveledTotalKm += travel
+}
+
+export function advanceBits(world: World, bites: Bite[]) {
+  for (const bite of bites) {
+    bite.traveledTodayKm = 0
+    if (bite.bite.stage !== 'larva') {
+      bite.bite.flightHours = 0
+      continue
+    }
+    if (ageOf(world, bite) >= biteTraits(bite).maturityDays) {
+      bite.bite = { stage: 'adult', maturedOn: world.day, flightHours: 0, fed: false }
+      log(world, 'interacción', `${entityLabel(bite)} completó la metamorfosis y se convirtió en Bite.`, undefined, bite.id)
+    } else {
+      moveTowards(bite, bite.bite.driftTo, currentKmPerDay(bite))
+    }
+  }
+}
+
+function fly(bite: AdultBite, target: Point) {
+  const hours = biteTraits(bite).flightHours - bite.bite.flightHours
+  const before = bite.traveledTodayKm
+  moveTowards(bite, target, Math.min(hours * flightSpeed, Math.max(0, bite.energy - 1) / 0.15))
+  const flown = bite.traveledTodayKm - before
+  bite.bite.flightHours += flown / flightSpeed
+  bite.energy -= flown * 0.15
+}
+
+function nearest<T extends Point>(from: Point, candidates: Iterable<T>, range = Infinity) {
+  let chosen: T | undefined
+  for (const candidate of candidates) {
+    if (latitudeSeparationKm(from, candidate, PRIMORDIAL_RADIUS_KM) > range) continue
+    const separation = distance(from, candidate)
+    if (separation >= range) continue
+    range = separation
+    chosen = candidate
+  }
+  return chosen
+}
+
+function startFeeding(world: World, bite: AdultBite, body: Entity, since: number) {
+  const corpse = world.corpses[body.id]
+  if (!corpse || corpse.reservedBy !== undefined) return
+  world.corpses[body.id] = { ...corpse, reservedBy: bite.id }
+  bite.bite.activity = { kind: 'feeding', corpse: body.id, since }
+  bite.contact = { kind: 'hunt', id: body.id, day: world.day }
+  log(world, 'interacción', `${entityLabel(bite)} reservó el cadáver de ${entityLabel(body)} para comer durante cinco días.`, undefined, bite.id)
+}
+
+function followMeal(world: World, bite: AdultBite, activity: BiteActivity) {
+  if (activity.kind === 'feeding') {
+    const corpse = world.corpses[activity.corpse]
+    if (corpse?.reservedBy !== bite.id) {
+      delete bite.bite.activity
+      return
+    }
+    bite.energy = Math.min(100, bite.energy + 20)
+    if (world.day - activity.since < feedingDays) return
+    delete world.corpses[corpse.id]
+    delete bite.bite.activity
+    bite.bite.fed = true
+    log(world, 'interacción', `${entityLabel(bite)} terminó de comer a ${entityLabel(world.entities[corpse.id])} y ya puede buscar una puesta.`, undefined, bite.id)
+    return
+  }
+
+  const host = world.entities[activity.host] as BlobAnimal
+  moveTowards(bite, host, Infinity)
+  if (host.died === null && world.day - activity.since >= attachmentDays) {
+    die(world, host, `un ataque de ${entityLabel(bite)} tras diez días adherido`)
+  } else if (host.died === null) {
+    const drained = Math.min(2.5, Math.max(0, host.energy - 1))
+    host.energy -= drained
+    bite.energy = Math.min(100, bite.energy + drained)
+  }
+  if (host.died !== null) {
+    delete bite.bite.activity
+    startFeeding(world, bite, host, host.died)
+  }
+}
+
+function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<number>) {
+  const carcasses = Object.values(world.corpses).flatMap(({ id, reservedBy }) => {
+    const entity = world.entities[id]
+    return reservedBy === undefined && entity.species === 'blob' ? [entity] : []
+  })
+  const target = nearest(bite, [...carcasses, ...blobs.filter((blob) => blob.died === null && !occupied.has(blob.id))], 6)
+  if (!target) {
+    const heading = bite.heading + (random(world) - 0.5) * 1.4
+    fly(bite, destinationAt(bite, heading, 3, PRIMORDIAL_RADIUS_KM))
+    return
+  }
+  fly(bite, target)
+  if (distance(bite, target) > 0.065 || bite.energy <= 0) return
+  if (target.died !== null) {
+    startFeeding(world, bite, target, world.day)
+    return
+  }
+  if (random(world) >= 0.08) return
+  occupied.add(target.id)
+  bite.bite.activity = { kind: 'attached', host: target.id, since: world.day }
+  bite.contact = { kind: 'hunt', id: target.id, day: world.day }
+  target.contact = { kind: 'preyed', id: bite.id, day: world.day }
+  log(world, 'interacción', `${entityLabel(bite)} se adhirió a ${entityLabel(target)}.`, undefined, bite.id)
+}
+
+function canLayAt(point: Point, blobs: BlobAnimal[], separation: number) {
+  return blobs.every((blob) => blob.died !== null || distance(point, blob) >= separation)
+}
+
+function nearestNest(bite: AdultBite, blobs: BlobAnimal[], separation: number) {
+  if (canLayAt(bite, blobs, separation)) return { x: bite.x, y: bite.y }
+  for (let ring = 1; ring <= 32; ring++) {
+    const radius = antipodeKm * ring / 32
+    for (let ray = 0; ray < 32; ray++) {
+      const angle = (ray + (ring % 2) / 2) * Math.PI / 16
+      const point = destinationAt(bite, angle, radius, PRIMORDIAL_RADIUS_KM)
+      if (canLayAt(point, blobs, separation)) return point
+    }
+  }
+}
+
+function readyToLay(bite: AdultBite, day: number) {
+  return bite.died === null && !bite.bite.activity && bite.bite.fed && bite.energy > breedingCosts[bite.sex] + 5
+    && day - bite.lastReproduced >= species.bite.breedingInterval
+}
+
+function clearMating(bite: AdultBite, mate?: AdultBite) {
+  delete bite.bite.mate
+  delete bite.bite.nest
+  if (mate?.bite.mate === bite.id) delete mate.bite.mate
+}
+
+function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, blobs: BlobAnimal[]) {
+  const livingBlob = nearest(bite, blobs.filter((blob) => blob.died === null))
+  const driftTo = livingBlob ? { x: livingBlob.x, y: livingBlob.y } : { x: soupRegion.x, y: soupRegion.y }
+  const larvae: Bite[] = []
+  for (let index = 0; index < clutchSize; index++) {
+    const birth = mate ? inheritFromPair(world, bite, mate) : inheritFromSingle(world, bite)
+    const bit = addBite(world, bite, birth, { stage: 'larva', driftTo })
+    if (!mate) bit.sex = 'asexual'
+    larvae.push(bit)
+  }
+  for (const parent of mate ? [bite, mate] : [bite]) {
+    parent.energy -= breedingCosts[parent.sex]
+    parent.lastReproduced = world.day
+    parent.bite.fed = false
+  }
+  clearMating(bite, mate)
+  log(world, 'nacimiento', `${entityLabel(bite)} puso diez Bits por reproducción ${mate ? 'sexual' : 'asexual'}.`, undefined, larvae[0].id)
+}
+
+export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
+  const adults = bites.filter(isAdult)
+  const byId = new Map(adults.map((bite) => [bite.id, bite]))
+  const occupied = new Set<number>()
+  let living = bites.filter((bite) => bite.died === null).length
+
+  // Resolve ongoing meals before assigning free hosts and carcasses.
+  for (const bite of adults) {
+    bite.energy -= 0.75
+    const activity = bite.bite.activity
+    if (world.day - bite.bite.maturedOn >= species.bite.lifespan || bite.energy <= 0) {
+      if (activity?.kind === 'feeding') {
+        const corpse = world.corpses[activity.corpse]
+        if (corpse?.reservedBy === bite.id) world.corpses[corpse.id] = { ...corpse, reservedBy: undefined }
+      }
+      const mate = bite.bite.mate === undefined ? undefined : byId.get(bite.bite.mate)
+      clearMating(bite, mate)
+      die(world, bite, bite.energy <= 0 ? 'agotamiento' : 'vejez')
+      living--
+      continue
+    }
+    if (activity) followMeal(world, bite, activity)
+    if (bite.bite.activity?.kind === 'attached') occupied.add(bite.bite.activity.host)
+  }
+
+  for (const bite of adults) {
+    if (bite.died !== null || bite.bite.activity) continue
+    const mate = bite.bite.mate === undefined ? undefined : byId.get(bite.bite.mate)
+    if (!readyToLay(bite, world.day) || (mate && !readyToLay(mate, world.day))) {
+      clearMating(bite, mate)
+      hunt(world, bite, blobs, occupied)
+      continue
+    }
+    if (bite.sex === 'male') {
+      if (!mate) {
+        const female = nearest(bite, adults.filter((other) => other.sex === 'female' && other.bite.mate === undefined && readyToLay(other, world.day)))
+        if (!female) continue
+        fly(bite, female)
+        if (distance(bite, female) > 0.9) continue
+        bite.bite.mate = female.id
+        female.bite.mate = bite.id
+      }
+      continue
+    }
+    if (bite.sex === 'female' && !mate) continue
+    if (living + clutchSize > maximumClutchPopulation) continue
+
+    const separation = biteTraits(bite).nestDistanceKm
+    if (bite.bite.nest && !canLayAt(bite.bite.nest, blobs, separation)) delete bite.bite.nest
+    if (!bite.bite.nest && world.day >= (bite.bite.nextNestSearch ?? 0)) {
+      bite.bite.nest = nearestNest(bite, blobs, separation)
+      bite.bite.nextNestSearch = world.day + 4
+    }
+    if (!bite.bite.nest) continue
+    fly(bite, bite.bite.nest)
+    if (distance(bite, bite.bite.nest) > 1e-6 || !readyToLay(bite, world.day)) continue
+    layClutch(world, bite, mate, blobs)
+    living += clutchSize
+  }
+}

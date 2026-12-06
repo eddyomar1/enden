@@ -5,6 +5,8 @@ import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Physiology } from './blob.ts'
+import { advanceBites, biteMobility, isBite, seedBites, advanceBits, bitNutrition } from './bite.ts'
+import type { Bite, BiteState } from './bite.ts'
 import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand, PRIMORDIAL_RADIUS_KM, soupRegion, withinWorld, WORLD_HEIGHT, WORLD_WIDTH, zoneAt, zoneIds, zones } from './terrain.ts'
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 
@@ -49,6 +51,7 @@ export type Animal = Organism & {
   physiology?: Physiology
   lastEncounter?: BlobEncounter
   territoryCenter?: Point
+  bite?: BiteState
 }
 
 export type BlobAnimal = Animal & { species: 'blob'; physiology: Physiology }
@@ -114,6 +117,7 @@ export function lineageName(lineage: EvolvedSpecies) {
 }
 
 export function displayName(world: World, entity: Entity) {
+  if (isBite(entity)) return entity.bite.stage === 'larva' ? 'Bit' : 'Bite'
   const lineage = entity.kind === 'fauna' && entity.lineage ? world.lineages[entity.lineage] : undefined
   return lineage ? lineageName(lineage) : species[entity.species].name
 }
@@ -150,7 +154,7 @@ export function entityLabel(entity: Entity) {
   return (entity.kind === 'fauna' ? 'A' : 'P') + '-' + String(entity.id).padStart(3, '0')
 }
 
-function random(world: World) {
+export function random(world: World) {
   world.rng = (Math.imul(1664525, world.rng) + 1013904223) >>> 0
   return world.rng / 4294967296
 }
@@ -161,6 +165,7 @@ function between(world: World, min: number, max: number) {
 
 export function mobility(world: World, animal: Animal) {
   if (animal.died !== null) return { kmPerHour: 0, kmPerDay: 0 }
+  if (isBite(animal)) return biteMobility(animal)
   const definition = species[animal.species]
   const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
   const condition = clamp(animal.energy / 65, 0.28, 1)
@@ -186,7 +191,7 @@ export function plantReproductionBoost(world: World, plant: Plant) {
   return { days, multiplier: days > 0 ? facilitatedFertilityMultiplier : 1 }
 }
 
-function founderGenome(world: World, id: SpeciesId): Birth {
+export function founderGenome(world: World, id: SpeciesId): Birth {
   function strand(): Chromosome {
     return species[id].baseline.map((value) => clamp(value + between(world, -0.25, 0.25), 0.02, 0.98))
   }
@@ -214,7 +219,7 @@ function gamete(world: World, parent: Animal) {
   return mutateChromosome(world, chromosome)
 }
 
-function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
+export function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
   const [firstStrand, firstMutations] = gamete(world, mother)
   const [secondStrand, secondMutations] = gamete(world, father)
   return {
@@ -225,7 +230,7 @@ function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
   }
 }
 
-function inheritFromSingle(world: World, parent: Entity): Birth {
+export function inheritFromSingle(world: World, parent: Entity): Birth {
   const [firstStrand, firstMutations] = mutateChromosome(world, parent.genome[0])
   const [secondStrand, secondMutations] = mutateChromosome(world, parent.genome[1])
   return {
@@ -296,7 +301,7 @@ function foundingPosition(world: World, id: SpeciesId) {
   return sites[Math.floor(random(world) * sites.length)]
 }
 
-function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age = 0) {
+export function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age = 0) {
   const common: Organism = {
     ...birth, x: point.x, y: point.y, id: world.nextId++, zone: world.scenario === 'primordial' ? 'ocean' : zoneAt(point.x, point.y),
     born: world.day - age, died: null, contact: null, lastReproduced: world.day, edits: [[], []],
@@ -315,7 +320,7 @@ function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age 
   return entity
 }
 
-function log(world: World, kind: EventKind, message: string, zone?: ZoneId, entity?: number, manual = false) {
+export function log(world: World, kind: EventKind, message: string, zone?: ZoneId, entity?: number, manual = false) {
   const event = { id: world.nextEvent++, day: world.day, kind, text: message, zone, entity }
   if (kind === 'ambiente' || kind === 'especiación' || manual) {
     world.interventions.push(event)
@@ -383,11 +388,12 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
       }
     }
     log(world, 'ambiente', 'Veinte Blobs fundaron la población en la Sopa.')
+    seedBites(world)
     recordSample(world)
     return world
   }
   const counts: Record<SpeciesId, number> = {
-    blob: 0, crawler: 104, swimmer: 77, axial: 36,
+    blob: 0, bite: 0, crawler: 104, swimmer: 77, axial: 36,
     deer: 33, hare: 45, fox: 6, lynx: 4, heather: 145, fern: 140,
     surgeon: 44, turtle: 24, grouper: 8, shark: 4, eelgrass: 97, kelp: 78, seaflower: 65,
   }
@@ -435,9 +441,11 @@ function copyWorld(world: World): World {
   }
 }
 
-function die(world: World, entity: Entity, cause: string) {
+export function die(world: World, entity: Entity, cause: string) {
   entity.died = world.day
-  if (isBlob(entity)) world.corpses[entity.id] = { id: entity.id, expires: world.day + corpseLifetime, eaters: [] }
+  if (isBlob(entity) || (isBite(entity) && entity.bite.stage === 'adult')) {
+    world.corpses[entity.id] = { id: entity.id, expires: world.day + corpseLifetime, eaters: [] }
+  }
   log(world, 'muerte', entityLabel(entity) + ' murió por ' + cause + '.', entity.zone, entity.id)
 }
 
@@ -807,13 +815,13 @@ function blobContact(blobby: BlobAnimal, element: ElementId, day: number, streng
   blobby.energy -= contact.damage
 }
 
-function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number, inTerritory: (point: Point) => boolean) {
+function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number, inTerritory: (point: Point) => boolean, range: number) {
   if (blob.energy >= capacity * 0.91) return
   let nearest: Entity | undefined
-  let closest = 2.2
+  let closest = range
   for (const { id } of corpses) {
     const food = world.corpses[id]
-    if (!food || food.eaters.includes(blob.id)) continue
+    if (!food || food.reservedBy !== undefined || food.eaters.includes(blob.id)) continue
     const body = world.entities[id]
     if (latitudeSeparationKm(blob, body, PRIMORDIAL_RADIUS_KM) >= closest) continue
     const separation = distanceKm(blob, body, PRIMORDIAL_RADIUS_KM)
@@ -827,9 +835,11 @@ function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity:
 
 function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnType<typeof blobTraits>) {
   const corpse = world.corpses[body.id]
-  if (!corpse || corpse.eaters.includes(blob.id) || distanceKm(blob, body, PRIMORDIAL_RADIUS_KM) > 0.065) return
-  const food = elements.corpse
-  const meal = expose(blob.physiology, 'corpse', world.day, food.damage, traits.resistance)
+  if (!corpse || corpse.reservedBy !== undefined || corpse.eaters.includes(blob.id)
+    || distanceKm(blob, body, PRIMORDIAL_RADIUS_KM) > 0.065) return
+  const element = body.species === 'bite' ? 'biteCorpse' : 'corpse'
+  const food = elements[element]
+  const meal = expose(blob.physiology, element, world.day, food.damage, traits.resistance)
   blob.physiology = meal.physiology
   const gained = Math.min(food.food, Math.max(0, traits.capacity - blob.energy))
   blob.energy += gained - meal.damage
@@ -841,15 +851,29 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
   log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${Math.round(gained * 100) / 100} de energía y recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
 }
 
-function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
+function findBit(blob: BlobAnimal, larvae: Bite[], inTerritory: (point: Point) => boolean, range: number) {
+  let closest = range
+  let bit: Bite | undefined
+  for (const larva of larvae) {
+    if (larva.died !== null || latitudeSeparationKm(blob, larva, PRIMORDIAL_RADIUS_KM) >= closest) continue
+    const separation = distanceKm(blob, larva, PRIMORDIAL_RADIUS_KM)
+    if (separation >= closest || !inTerritory(larva)) continue
+    bit = larva
+    closest = separation
+  }
+  return bit && { bit, separation: closest }
+}
+
+function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], larvae: Bite[], guardedBodies: Entity[], hasNutrients: boolean) {
   const traits = blobTraits(blob)
   const budget = mobility(world, blob).kmPerDay
   const center = blob.territoryCenter
   const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
-  const scavenging = findCorpse(world, blob, corpses, traits.capacity, inTerritory)
+  const hunting = blob.energy < traits.capacity * 0.91 ? findBit(blob, larvae, inTerritory, hasNutrients ? 4.5 : 12) : undefined
+  const scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, hasNutrients ? 2.2 : 5)
   let target: (typeof primordialPatches)[number] | undefined
   let best = 0
-  for (const patch of scavenging ? [] : primordialPatches) {
+  for (const patch of hunting || scavenging ? [] : primordialPatches) {
     const food = elements[patch.element].food * patchStrength(patch, world.day)
     if (food === 0 || !inTerritory(patch)) continue
     const separation = distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM)
@@ -860,14 +884,24 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
   }
 
   const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
-  const destination = scavenging?.body ?? (direct ? target : undefined)
+  const destination = hunting?.bit ?? scavenging?.body ?? (direct ? target : undefined)
   let heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
-  let travel = scavenging ? Math.min(budget, scavenging.separation) : budget * (direct ? 1 : 0.58)
+  const foodDistance = hunting?.separation ?? scavenging?.separation
+  let travel = foodDistance !== undefined ? Math.min(budget, foodDistance) : budget * (direct ? 1 : 0.58)
   let point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
   if (center && !inTerritory(point)) {
     heading = bearingTo(blob, center)
     travel = Math.min(budget, distanceKm(blob, center, PRIMORDIAL_RADIUS_KM))
     point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
+  }
+  const guarded = guardedBodies.find((body) => latitudeSeparationKm(point, body, PRIMORDIAL_RADIUS_KM) <= 0.18
+    && distanceKm(point, body, PRIMORDIAL_RADIUS_KM) <= 0.18)
+  if (guarded) {
+    const retreat = bearingTo(blob, guarded) + Math.PI
+    const away = destinationAt(blob, retreat, budget, PRIMORDIAL_RADIUS_KM)
+    heading = retreat
+    travel = inTerritory(away) ? budget : 0
+    point = travel ? away : blob
   }
   blob.heading = heading
   blob.x = point.x
@@ -890,6 +924,14 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[]) {
   }
   blob.energy = Math.min(traits.capacity, blob.energy + intake * (0.78 + gene(blob, 2) * 0.52))
   if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
+  if (hunting && distanceKm(blob, hunting.bit, PRIMORDIAL_RADIUS_KM) <= 0.065) {
+    const bit = hunting.bit
+    blob.energy = Math.min(traits.capacity, blob.energy + bitNutrition)
+    blob.contact = { kind: 'hunt', id: bit.id, day: world.day }
+    bit.contact = { kind: 'preyed', id: blob.id, day: world.day }
+    die(world, bit, `la caza de ${entityLabel(blob)}`)
+    log(world, 'interacción', `${entityLabel(blob)} se comió al Bit ${entityLabel(bit)}.`, undefined, blob.id)
+  }
 }
 
 function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
@@ -933,20 +975,33 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
 
 function advancePrimordial(world: World) {
   if (world.day === soupEndDay) log(world, 'ambiente', 'Día 100. Se agotaron por completo los nutrientes de la Sopa.')
+  for (const patch of primordialPatches) {
+    if (patch.endDay === world.day) log(world, 'ambiente', `Se agotó el biofilm de ${patch.label}.`)
+  }
   const corpses = Object.values(world.corpses).filter((corpse) => {
-    if (world.day < corpse.expires) return true
+    if (world.day < corpse.expires || corpse.reservedBy !== undefined) return true
     delete world.corpses[corpse.id]
     return false
   })
   const blobs: BlobAnimal[] = []
+  const bites: Bite[] = []
   for (const id of world.active) {
     const entity = world.entities[id]
-    if (!isBlob(entity)) continue
-    const blob = { ...entity }
-    world.entities[id] = blob
-    swimBlob(world, blob, corpses)
-    blobs.push(blob)
+    if (isBlob(entity)) {
+      const blob = { ...entity }
+      world.entities[id] = blob
+      blobs.push(blob)
+    } else if (isBite(entity)) {
+      const bite = { ...entity, bite: { ...entity.bite } }
+      world.entities[id] = bite
+      bites.push(bite)
+    }
   }
+  advanceBits(world, bites)
+  const larvae = bites.filter((bite) => bite.bite.stage === 'larva')
+  const guardedBodies = corpses.flatMap(({ id, reservedBy }) => reservedBy === undefined ? [] : [world.entities[id]])
+  const hasNutrients = primordialPatches.some((patch) => elements[patch.element].food > 0 && patchStrength(patch, world.day) > 0)
+  for (const blob of blobs) swimBlob(world, blob, corpses, larvae, guardedBodies, hasNutrients)
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]
     if (a.energy <= 0) continue
@@ -969,6 +1024,7 @@ function advancePrimordial(world: World) {
     if (blob.energy <= 0) die(world, blob, blob.lastEncounter?.day === world.day && blob.lastEncounter.damage > 0 ? 'un choque con otro Blob' : 'agotamiento')
     else if (ageOf(world, blob) > species.blob.lifespan + gene(blob, 0) * 26) die(world, blob, 'vejez')
   }
+  advanceBites(world, bites, blobs)
   reproduceBlobs(world, blobs)
   world.active = world.active.filter((id) => world.entities[id].died === null)
 }

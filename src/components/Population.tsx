@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
 import type { Scenario, SpeciesId } from '../simulation/species.ts'
-import { entityLabel, lineageName, sexLabels } from '../simulation/world.ts'
+import { displayName, entityLabel, lineageName, sexLabels } from '../simulation/world.ts'
 import type { Census, Reading, Sample, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
 import { adultSize, formatLength, formatMass } from '../simulation/scale.ts'
 import { percent } from './Inspector.tsx'
-import { corpseMeals, soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { corpseMeals, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
+import { isBite } from '../simulation/bite.ts'
 
 type ZoneFilter = 'all' | ZoneId
 type Metric = keyof Reading
@@ -175,10 +176,13 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
     return entity.species === selectedSpecies && (zone === 'all' || zone === entity.zone)
   }), [world.active, world.entities, selectedSpecies, zone])
   const sexes = { female: 0, male: 0, asexual: 0 }
+  let larvae = 0
   for (const id of organisms) {
     const entity = world.entities[id]
     if (entity.kind === 'fauna') sexes[entity.sex]++
+    if (isBite(entity) && entity.bite.stage === 'larva') larvae++
   }
+  const survivingBanks = primordialPatches.filter(({ endDay }) => endDay !== undefined && sample.day < endDay)
 
   function release(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -240,6 +244,8 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
             {activeMetric === 'compound' && 'Concentración media en el brezo y carga acumulada en los herbívoros terrestres.'}
           </p>
           {primordial && <p className="field-hint">Nutrientes de la Sopa el día {sample.day} · {percent(soupNutrients(sample.day))}. Se agotan por completo el día {soupEndDay}.</p>}
+          {primordial && <p className="field-hint">Bancos de biofilm activos · {survivingBanks.length}
+            {survivingBanks.length > 0 && ` · próximo agotamiento el día ${survivingBanks[0].endDay}`}</p>}
         </div>
       </section>
       <aside className="panel data-panel">
@@ -249,6 +255,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
         <div className="data-content">
           <dl className="quick-facts population-size"><div><dt>{isBasal(selectedSpecies) ? 'Masa ancestral de referencia' : 'Masa promedio adulta'}</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>{isBasal(selectedSpecies) ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
+          {selectedSpecies === 'bite' && <p className="field-hint">Bits (larvas) · {larvae} / Bites (adultos) · {organisms.length - larvae}</p>}
           {species[selectedSpecies].kind === 'fauna' && (
             <p className="field-hint">{sexes.female} {sexes.female === 1 ? 'hembra' : 'hembras'} · {sexes.male} {sexes.male === 1 ? 'macho' : 'machos'}{primordial && ` · ${sexes.asexual} ${sexes.asexual === 1 ? 'asexual' : 'asexuales'}`}</p>
           )}
@@ -258,7 +265,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
                 const entity = world.entities[id]
                 return (
                   <button className="quiet-button" key={id} onClick={() => inspect(id)}>
-                    {entityLabel(entity)}{entity.kind === 'fauna' && ` · ${sexLabels[entity.sex]}`}<ArrowUpRight size={13} />
+                    {entityLabel(entity)}{isBite(entity) && ` · ${displayName(world, entity)}`}{entity.kind === 'fauna' && ` · ${sexLabels[entity.sex]}`}<ArrowUpRight size={13} />
                   </button>
                 )
               })}
@@ -266,9 +273,10 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           ) : <p className="small-empty">No quedan individuos vivos en esta zona.</p>}
           {primordial && <details className="corpse-list">
             <summary>Cadáveres ({corpses.length})</summary>
-            {corpses.length ? <div className="organism-list" aria-label="Cadáveres disponibles">
-              {corpses.map(({ id, expires, eaters }) => <button className="quiet-button" key={id} onClick={() => inspect(id)}>
-                {entityLabel(world.entities[id])} · {eaters.length}/{corpseMeals} comidas · vence día {expires}<ArrowUpRight size={13} />
+            {corpses.length ? <div className="organism-list" aria-label="Cadáveres">
+              {corpses.map(({ id, expires, eaters, reservedBy }) => <button className="quiet-button" key={id} onClick={() => inspect(id)}>
+                {displayName(world, world.entities[id])} · {entityLabel(world.entities[id])} · {reservedBy === undefined
+                  ? `${eaters.length}/${corpseMeals} comidas · vence día ${expires}` : 'Reservado por un Bite'}<ArrowUpRight size={13} />
               </button>)}
             </div> : <p className="small-empty">No hay cadáveres disponibles.</p>}
           </details>}

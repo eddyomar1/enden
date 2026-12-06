@@ -19,19 +19,20 @@ export const elements = {
   salt: { name: 'Sales minerales', color: '#aabcea', food: 0, damage: 6 },
   vent: { name: 'Surgencia termal', color: '#f58f73', food: 0, damage: 9 },
   corpse: { name: 'Cadáver de Blob', color: '#e0b39c', food: 20, damage: 12 },
+  biteCorpse: { name: 'Cadáver de Bite', color: '#f0a67d', food: 20, damage: 12 },
 } as const
 
 export type ElementId = keyof typeof elements
-type Patch = Point & { element: Exclude<ElementId, 'corpse'>; radiusKm: number; label?: string }
+type Patch = Point & { element: Exclude<ElementId, 'corpse' | 'biteCorpse'>; radiusKm: number; label?: string; endDay?: number }
 export const primordialPatches: readonly Patch[] = [
   { ...soupRegion, element: 'soup', label: 'Sopa' },
-  { x: 442, y: 279, radiusKm: 6.3, element: 'biofilm', label: 'Banco de biofilm' },
-  { x: 390, y: 251, radiusKm: 5.9, element: 'biofilm' },
-  { x: 464, y: 311, radiusKm: 8.6, element: 'biofilm' },
-  { x: 355, y: 321, radiusKm: 8.3, element: 'biofilm' },
-  { x: 514, y: 189, radiusKm: 11.4, element: 'biofilm' },
-  { x: 188, y: 164, radiusKm: 18, element: 'biofilm' },
-  { x: 795, y: 380, radiusKm: 22, element: 'biofilm' },
+  { x: 795, y: 380, radiusKm: 22, element: 'biofilm', label: 'Banco lejano oriental', endDay: 200 },
+  { x: 188, y: 164, radiusKm: 18, element: 'biofilm', label: 'Banco lejano occidental', endDay: 300 },
+  { x: 514, y: 189, radiusKm: 11.4, element: 'biofilm', label: 'Banco boreal', endDay: 400 },
+  { x: 355, y: 321, radiusKm: 8.3, element: 'biofilm', label: 'Banco suroccidental', endDay: 500 },
+  { x: 390, y: 251, radiusKm: 5.9, element: 'biofilm', label: 'Banco noroccidental', endDay: 600 },
+  { x: 464, y: 311, radiusKm: 8.6, element: 'biofilm', label: 'Banco suroriental', endDay: 700 },
+  { x: 442, y: 279, radiusKm: 6.3, element: 'biofilm', label: 'Banco oriental', endDay: 800 },
   { x: 411, y: 311, radiusKm: 5.6, element: 'salt', label: 'Llanura salina' },
   { x: 442, y: 248, radiusKm: 5.7, element: 'vent', label: 'Surgencias termales' },
   { x: 572, y: 390, radiusKm: 13, element: 'vent' },
@@ -39,7 +40,7 @@ export const primordialPatches: readonly Patch[] = [
 
 export type Tolerance = { value: number; days: number; lastDay: number | null; lastDamage: number }
 export type Physiology = { seed: number; tolerances: Partial<Record<ElementId, Tolerance>> }
-export type Corpse = { id: number; expires: number; eaters: number[] }
+export type Corpse = { id: number; expires: number; eaters: number[]; reservedBy?: number }
 export type BlobEncounter = { other: number; day: number; compatibility: number; damage: number; attackReceived: number; attackDealt: number }
 
 export function blobTraits({ genome: [a, b] }: Pick<BlobAnimal, 'genome'>) {
@@ -72,7 +73,8 @@ export function soupNutrients(day: number) {
 }
 
 export function patchStrength(patch: Patch, day: number) {
-  return patch.element === 'soup' ? soupNutrients(day) : 1
+  if (patch.element === 'soup') return soupNutrients(day)
+  return patch.endDay !== undefined && day >= patch.endDay ? 0 : 1
 }
 
 export function blobRegion(point: Point) {

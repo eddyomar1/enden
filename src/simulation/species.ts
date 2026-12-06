@@ -2,7 +2,7 @@ import type { Habitat } from './terrain.ts'
 
 export type BasalId = 'crawler' | 'swimmer' | 'axial'
 export type Scenario = 'primordial' | 'evolution' | 'classic'
-export type FaunaId = BasalId | 'blob' | 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
+export type FaunaId = BasalId | 'blob' | 'bite' | 'deer' | 'hare' | 'fox' | 'lynx' | 'surgeon' | 'turtle' | 'grouper' | 'shark'
 export type FloraId = 'heather' | 'fern' | 'eelgrass' | 'kelp' | 'seaflower'
 export type SpeciesId = FaunaId | FloraId
 export type Chromosome = number[]
@@ -112,6 +112,17 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
       'Cambia cuánta energía obtiene al absorber nutrientes.',
       'Cambia el ángulo del único pivote que mueve la cola.',
       'Aumenta la fuerza, la agresividad y el mantenimiento. Reduce el daño de los elementos y el radio de exploración. Permite crecer hasta un 0,25 %.',
+    ],
+  },
+  bite: {
+    name: 'Bit / Bite', kind: 'fauna', habitat: 'sea', color: '#f0a67d', maturity: 50, lifespan: 160,
+    movement: { kmPerHour: 3, hoursPerDay: 14 }, diet: { mode: 'carnivore', prey: ['blob'] },
+    breedingInterval: 18, fertility: 1, baseline: [0.5, 0.5, 0.5], observedGene: 2,
+    genes: ['Maduración larvaria', 'Distancia de puesta', 'Resistencia de vuelo'],
+    descriptions: [
+      'Determina los días que tarda un Bit en convertirse en Bite.',
+      'Aumenta o reduce la separación con los Blobs que el Bite busca al poner. El mínimo es 100 km.',
+      'Determina cuántas horas seguidas puede volar el adulto antes de descansar.',
     ],
   },
   crawler: {
@@ -227,8 +238,8 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
 
 export const speciesIds = Object.keys(species) as SpeciesId[]
 export const evolutionSpecies = speciesIds.filter((id) => isBasal(id) || species[id].kind === 'flora')
-export const classicSpecies = speciesIds.filter((id) => !isBasal(id) && id !== 'blob')
-export const scenarioSpecies: Record<Scenario, SpeciesId[]> = { primordial: ['blob'], evolution: evolutionSpecies, classic: classicSpecies }
+export const classicSpecies = speciesIds.filter((id) => !isBasal(id) && id !== 'blob' && id !== 'bite')
+export const scenarioSpecies: Record<Scenario, SpeciesId[]> = { primordial: ['blob', 'bite'], evolution: evolutionSpecies, classic: classicSpecies }
 export const habitatLabels: Record<Habitat, string> = { land: 'Tierra', sea: 'Mar' }
 
 export function isFauna(id: SpeciesId): id is FaunaId {

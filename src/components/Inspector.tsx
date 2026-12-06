@@ -6,6 +6,7 @@ import { ageOf, compoundOf, digestiveActivity, displayName, entityLabel, gene, i
 import type { Animal, BlobAnimal, Entity, World } from '../simulation/world.ts'
 import { blobRegion, blobTraits, breedingCosts, corpseMeals, elements, maxTolerance, peacefulCompatibility } from '../simulation/blob.ts'
 import type { ElementId } from '../simulation/blob.ts'
+import { attachmentDays, biteTraits, feedingDays, isBite } from '../simulation/bite.ts'
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
 import { distanceKm } from '../simulation/geography.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
@@ -53,7 +54,11 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const diet = entity.kind === 'fauna' ? species[entity.species].diet : null
   const blob = isBlob(entity)
   const traits = blob ? blobTraits(entity) : null
+  const bite = isBite(entity) ? entity.bite : null
+  const development = isBite(entity) ? biteTraits(entity) : null
+  const activity = bite?.stage === 'adult' ? bite.activity : undefined
   const corpse = world.corpses[entity.id]
+  const owner = corpse?.reservedBy === undefined ? undefined : world.entities[corpse.reservedBy]
   const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
     : contact?.kind === 'preyed' ? 'Depredador'
       : entity.kind === 'fauna' ? 'Último alimento' : 'Última mordida'
@@ -62,8 +67,10 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <div className="meter-list">
         {entity.kind === 'fauna' ? (
           <>
-            <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))} />
-            <Meter label={definition.genes[2]} value={gene(entity, 2)} color="#92bd8c" />
+            {bite?.stage !== 'larva' && <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))} />}
+            {bite?.stage === 'larva' && development
+              ? <Meter label="Desarrollo larvario" value={Math.min(1, ageOf(world, entity) / development.maturityDays)} />
+              : <Meter label={definition.genes[2]} value={gene(entity, 2)} color="#92bd8c" />}
             {traits && <Meter label="Fuerza muscular" value={traits.muscle} />}
             {!marine && diet?.mode === 'herbivore' && <Meter label="Carga de compuesto" value={entity.load} color="#d1a466" />}
           </>
@@ -80,6 +87,19 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' && entity.sex !== 'asexual' ? 'Sexual' : 'Asexual'}</dd></div>
+        {bite && development && <>
+          <div><dt>Duración larvaria</dt><dd>{development.maturityDays} días</dd></div>
+          {bite.stage === 'larva' && entity.died === null && <div><dt>Metamorfosis en</dt><dd>{Math.max(0, development.maturityDays - ageOf(world, entity))} días</dd></div>}
+          <div><dt>Distancia mínima de puesta</dt><dd>{distance.format(development.nestDistanceKm)} km de los Blobs</dd></div>
+          <div><dt>Autonomía de vuelo adulta</dt><dd>{distance.format(development.flightHours)} h</dd></div>
+          {bite.stage === 'adult' && <>
+            <div><dt>Vuelo del último día</dt><dd>{distance.format(bite.flightHours)} h</dd></div>
+            {entity.died === null && <div><dt>Actividad</dt><dd>{activity?.kind === 'attached'
+              ? `Adherido · día ${world.day - activity.since} de ${attachmentDays}`
+              : activity?.kind === 'feeding' ? `Comiendo · día ${world.day - activity.since} de ${feedingDays}`
+                : bite.nest ? 'De camino a la puesta' : bite.fed ? 'Puede buscar pareja o un lugar de puesta' : 'Busca un Blob o su cadáver'}</dd></div>}
+          </>}
+        </>}
         {blob && <div><dt>Coste reproductivo</dt><dd>{breedingCosts[entity.sex]} % de la energía máxima</dd></div>}
         {blob && traits && <>
           <div><dt>Reserva de energía</dt><dd>{distance.format(Math.max(0, entity.energy))} / {distance.format(traits.capacity)} puntos</dd></div>
@@ -94,7 +114,9 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
           <div><dt>Tamaño adicional por musculatura</dt><dd>+{distance.format(traits.sizeBonus * 100)} %</dd></div>
         </>}
         {corpse && <>
-          <div><dt>Cadáver disponible</dt><dd>{world.day === corpse.expires - 1 ? '1 día' : `${corpse.expires - world.day} días`}</dd></div>
+          {owner
+            ? <div><dt>Cadáver reservado</dt><dd><button type="button" className="text-button" onClick={() => onSelect(owner.id)}>{displayName(world, owner)} · {entityLabel(owner)}</button></dd></div>
+            : <div><dt>Cadáver disponible</dt><dd>{world.day === corpse.expires - 1 ? '1 día' : `${Math.max(0, corpse.expires - world.day)} días`}</dd></div>}
           <div><dt>Blobs que lo comieron</dt><dd>{corpse.eaters.length} / {corpseMeals}</dd></div>
         </>}
         {entity.kind === 'flora' && boost && (
@@ -159,6 +181,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
 function organismRole(entity: Entity) {
   const environment = species[entity.species].habitat
   if (isBlob(entity)) return 'Fauna primordial'
+  if (isBite(entity)) return entity.bite.stage === 'larva' ? 'Larva acuática' : 'Depredador volador'
   if (entity.kind === 'flora') return environment === 'sea' ? 'Flora marina' : 'Flora terrestre'
   if (isBasal(entity.species)) return environment === 'sea' ? 'Fauna marina' : 'Fauna terrestre'
   const diet = species[entity.species].diet
