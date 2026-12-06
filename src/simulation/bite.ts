@@ -8,7 +8,8 @@ import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
 export const attachmentDays = 10
 export const feedingDays = 5
-export const clutchSize = 10
+export const maxClutchSize = 10
+const larvalMortality = 0.30
 export const bitColor = '#f3d686'
 
 type BiteActivity =
@@ -26,7 +27,7 @@ type Adult = {
   nextNestSearch?: number
 }
 
-export type BiteState = { stage: 'larva'; driftTo: Point } | Adult
+export type BiteState = { stage: 'larva'; driftTo: Point; mortalityProgress?: number } | Adult
 export type Bite = Animal & { species: 'bite'; bite: BiteState }
 type AdultBite = Bite & { bite: Adult }
 
@@ -52,7 +53,7 @@ export function biteTraits(bite: Bite) {
 }
 
 function currentKmPerDay(bit: Bite) {
-  return 1.6 + (bit.id % clutchSize) * 0.18
+  return 1.6 + (bit.id % 10) * 0.18
 }
 
 export function biteMobility(bite: Bite) {
@@ -69,11 +70,15 @@ function addBite(world: World, point: Point, birth: ReturnType<typeof founderGen
   return Object.assign(animal, { species: 'bite' as const, bite: state })
 }
 
+function larvalState(world: World, driftTo: Point): BiteState {
+  const roll = random(world)
+  return { stage: 'larva', driftTo, mortalityProgress: roll < larvalMortality ? roll / larvalMortality : undefined }
+}
+
 export function seedBites(world: World) {
   const firstGenome = () => {
     const birth = founderGenome(world, 'bite')
-    // Founders share the 50-day development and 100-km nesting baseline.
-    for (const strand of birth.genome) strand[0] = strand[1] = 0.5
+    birth.genome = [species.bite.baseline.slice(), species.bite.baseline.slice()]
     return birth
   }
   for (const [index, sex] of (['female', 'male', 'asexual', 'female', 'male', 'asexual'] as const).entries()) {
@@ -83,8 +88,8 @@ export function seedBites(world: World) {
     adult.lastReproduced = -species.bite.breedingInterval
   }
   const nursery = destinationAt(soupRegion, Math.PI / 2, 104, PRIMORDIAL_RADIUS_KM)
-  for (let index = 0; index < clutchSize; index++) {
-    addBite(world, nursery, firstGenome(), { stage: 'larva', driftTo: { x: soupRegion.x, y: soupRegion.y } })
+  for (let index = 0; index < maxClutchSize; index++) {
+    addBite(world, nursery, firstGenome(), larvalState(world, { x: soupRegion.x, y: soupRegion.y }))
   }
   log(world, 'ambiente', 'Llegaron seis Bites adultos y diez Bits de primera generación.')
 }
@@ -109,7 +114,14 @@ export function advanceBits(world: World, bites: Bite[]) {
       bite.bite.flightHours = 0
       continue
     }
-    if (ageOf(world, bite) >= biteTraits(bite).maturityDays) {
+    const age = ageOf(world, bite)
+    const maturity = biteTraits(bite).maturityDays
+    const mortalityProgress = bite.bite.mortalityProgress
+    if (mortalityProgress !== undefined && age >= 1 + Math.floor(mortalityProgress * (maturity - 1))) {
+      die(world, bite, 'mortalidad larvaria')
+      continue
+    }
+    if (age >= maturity) {
       bite.bite = { stage: 'adult', maturedOn: world.day, flightHours: 0, fed: false }
       log(world, 'interacción', `${entityLabel(bite)} completó la metamorfosis y se convirtió en Bite.`, undefined, bite.id)
     } else {
@@ -253,13 +265,13 @@ function clearMating(bite: AdultBite, mate?: AdultBite) {
   if (mate?.bite.mate === bite.id) delete mate.bite.mate
 }
 
-function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, blobs: BlobAnimal[]) {
+function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, blobs: BlobAnimal[], count: number) {
   const livingBlob = nearest(bite, blobs.filter((blob) => blob.died === null))
   const driftTo = livingBlob ? { x: livingBlob.x, y: livingBlob.y } : { x: soupRegion.x, y: soupRegion.y }
   const larvae: Bite[] = []
-  for (let index = 0; index < clutchSize; index++) {
+  for (let index = 0; index < count; index++) {
     const birth = mate ? inheritFromPair(world, bite, mate) : inheritFromSingle(world, bite)
-    const bit = addBite(world, bite, birth, { stage: 'larva', driftTo })
+    const bit = addBite(world, bite, birth, larvalState(world, driftTo))
     if (!mate) bit.sex = 'asexual'
     larvae.push(bit)
   }
@@ -269,7 +281,7 @@ function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, b
     parent.bite.fed = false
   }
   clearMating(bite, mate)
-  log(world, 'nacimiento', `${entityLabel(bite)} puso diez Bits por reproducción ${mate ? 'sexual' : 'asexual'}.`, undefined, larvae[0].id)
+  log(world, 'nacimiento', `${entityLabel(bite)} puso ${count} ${count === 1 ? 'Bit' : 'Bits'} por reproducción ${mate ? 'sexual' : 'asexual'}.`, undefined, larvae[0].id)
 }
 
 export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
@@ -317,7 +329,8 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
       continue
     }
     if (bite.sex === 'female' && !mate) continue
-    if (living + clutchSize > maximumClutchPopulation) continue
+    const availableSlots = maximumClutchPopulation - living
+    if (availableSlots <= 0) continue
 
     const separation = biteTraits(bite).nestDistanceKm
     if (bite.bite.nest && !canLayAt(bite.bite.nest, blobs, separation)) delete bite.bite.nest
@@ -328,7 +341,9 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
     if (!bite.bite.nest) continue
     fly(world, bite, bite.bite.nest, blobs)
     if (distance(bite, bite.bite.nest) > 1e-6 || !readyToLay(bite, world.day)) continue
-    layClutch(world, bite, mate, blobs)
-    living += clutchSize
+    const count = 1 + Math.floor(random(world) * maxClutchSize)
+    if (count > availableSlots) continue
+    layClutch(world, bite, mate, blobs, count)
+    living += count
   }
 }

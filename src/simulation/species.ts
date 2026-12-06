@@ -116,8 +116,8 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
   },
   bite: {
     name: 'Bit / Bite', kind: 'fauna', habitat: 'sea', color: '#f0a67d', maturity: 50, lifespan: 160,
-    movement: { kmPerHour: 3, hoursPerDay: 14 }, diet: { mode: 'carnivore', prey: ['blob'] },
-    breedingInterval: 18, fertility: 1, baseline: [0.5, 0.5, 0.5], observedGene: 2,
+    movement: { kmPerHour: 3, hoursPerDay: 7 }, diet: { mode: 'carnivore', prey: ['blob'] },
+    breedingInterval: 18, fertility: 1, baseline: [0.5, 0.5, 1 / 16], observedGene: 2,
     genes: ['Maduración larvaria', 'Distancia de puesta', 'Resistencia de vuelo'],
     descriptions: [
       'Determina los días que tarda un Bit en convertirse en Bite.',

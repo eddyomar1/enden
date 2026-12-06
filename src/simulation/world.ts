@@ -1004,7 +1004,7 @@ function advancePrimordial(world: World) {
     }
   }
   advanceBits(world, bites)
-  const larvae = bites.filter((bite) => bite.bite.stage === 'larva')
+  const larvae = bites.filter((bite) => bite.died === null && bite.bite.stage === 'larva')
   const guardedBodies = corpses.flatMap(({ id, reservedBy }) => reservedBy === undefined ? [] : [world.entities[id]])
   const hasNutrients = primordialPatches.some((patch) => elements[patch.element].food > 0 && patchStrength(patch, world.day) > 0)
   for (const blob of blobs) swimBlob(world, blob, corpses, larvae, guardedBodies, hasNutrients)

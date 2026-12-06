@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advanceWorld, createWorld } from '../.test-build/world.js'
-import { biteTraits, clutchSize } from '../.test-build/bite.js'
+import { biteTraits, maxClutchSize } from '../.test-build/bite.js'
 import { patchStrength, primordialPatches } from '../.test-build/blob.js'
 import { destinationAt, distanceKm } from '../.test-build/geography.js'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
@@ -40,8 +40,14 @@ test('un Bit fundador se convierte en Bite al día 50 y solo las larvas son pres
   assert.equal(day49.entities[bit.id].bite.stage, 'larva')
   const day50 = advanceWorld({ ...day49, active: [hunter.id, bit.id], entities: { ...day49.entities, [hunter.id]: { ...hunter, born: 45 } } }, 1)
   assert.equal(day50.entities[bit.id].bite.stage, 'adult')
+  assert.equal(biteTraits(day50.entities[bit.id]).flightHours, 7)
   assert.equal(day50.entities[bit.id].died, null)
   assert.equal(day49.entities[bit.id].bite.stage, 'larva')
+
+  const vulnerable = { ...larva, bite: { ...larva.bite, mortalityProgress: 0.99 } }
+  const loss = advanceWorld(isolate(world, [vulnerable]), 50)
+  assert.equal(loss.entities[bit.id].died, 49)
+  assert.equal(loss.entities[bit.id].bite.stage, 'larva')
 })
 
 test('la adhesión mata en el día diez y reserva el cadáver durante cinco días', () => {
@@ -91,24 +97,30 @@ test('un Bite reserva cadáveres encontrados y su propio cadáver puede alimenta
   assert(ate.entities[hungry.id].physiology.tolerances.biteCorpse)
 })
 
-test('la puesta sexual o asexual tiene diez larvas a cien kilómetros o más de todos los Blobs vivos', () => {
+test('la puesta sexual o asexual tiene entre una y diez larvas a cien kilómetros o más de todos los Blobs vivos', () => {
   const { world, blob, male, female } = founders()
   const nest = destinationAt(soupRegion, Math.PI, 120, PRIMORDIAL_RADIUS_KM)
   const host = { ...blob, x: soupRegion.x, y: soupRegion.y }
   const ready = (parent) => ({ ...parent, ...nest, energy: 100, bite: { ...parent.bite, fed: true } })
   for (const parents of [[ready(male), ready(female)], [{ ...ready(female), sex: 'asexual' }]]) {
-    const start = isolate({ ...world, mutationRate: 1 }, [host, ...parents])
-    const next = advanceWorld(start, 1)
-    const offspring = Object.values(next.entities).filter((entity) => entity.bite?.stage === 'larva')
-    assert.equal(offspring.length, clutchSize)
-    for (const bit of offspring) {
-      assert(distanceKm(bit, next.entities[host.id], PRIMORDIAL_RADIUS_KM) >= 100)
-      assert.equal(bit.parents.length, parents.length)
-      assert.deepEqual(bit.mutations, [[0, 1, 2], [0, 1, 2]])
-    }
+    const sizes = new Set()
+    const offspring = [world.rng, 2000, 4000, 6000, 8000, 10000].flatMap((rng) => {
+      const start = isolate({ ...world, mutationRate: 1, rng }, [host, ...parents])
+      const next = advanceWorld(start, 1)
+      const clutch = Object.values(next.entities).filter((entity) => entity.bite?.stage === 'larva')
+      assert(clutch.length >= 1 && clutch.length <= maxClutchSize)
+      sizes.add(clutch.length)
+      for (const bit of clutch) {
+        assert(distanceKm(bit, next.entities[host.id], PRIMORDIAL_RADIUS_KM) >= 100)
+        assert.equal(bit.parents.length, parents.length)
+        assert.deepEqual(bit.mutations, [[0, 1, 2], [0, 1, 2]])
+      }
+      return clutch
+    })
+    assert(sizes.size > 1)
     assert(offspring.some((bit) => biteTraits(bit).maturityDays !== 50))
     assert(offspring.some((bit) => biteTraits(bit).nestDistanceKm > 100))
-    assert(offspring.some((bit) => biteTraits(bit).flightHours !== 14))
+    assert(offspring.some((bit) => biteTraits(bit).flightHours !== 7))
   }
 
   const rival = Object.values(world.entities).find((entity) => entity.species === 'blob' && entity.id !== host.id)
