@@ -18,20 +18,27 @@ function isolate(world, individuals, corpses = {}, history = []) {
 function founders() {
   const world = createWorld(42061, 'primordial')
   const fauna = Object.values(world.entities)
+  const adult = (sex) => ({
+    ...fauna.find((entity) => entity.bite?.stage === 'larva' && entity.sex === sex),
+    born: -200,
+    lastReproduced: -18,
+    bite: { stage: 'adult', maturedOn: 0, flightHours: 0, fed: false },
+  })
   return {
     world,
     blob: fauna.find((entity) => entity.species === 'blob'),
-    male: fauna.find((entity) => entity.bite?.stage === 'adult' && entity.sex === 'male'),
-    female: fauna.find((entity) => entity.bite?.stage === 'adult' && entity.sex === 'female'),
+    male: adult('male'),
+    female: adult('female'),
     bit: fauna.find((entity) => entity.bite?.stage === 'larva'),
   }
 }
 
-test('un Bit fundador se convierte en Bite al día 200 y solo las larvas son presa viva', () => {
+test('un Bit fundador es vulnerable en su costa y se convierte en Bite al día 200', () => {
   const { world, blob, bit } = founders()
   const larva = { ...bit, x: soupRegion.x, y: soupRegion.y, bite: { stage: 'larva', driftTo: soupRegion } }
   const hunter = { ...blob, x: larva.x, y: larva.y, energy: 45 }
-  const firstMeal = advanceWorld(isolate(world, [hunter, larva]), 1)
+  const coastalHunter = { ...hunter, x: bit.x, y: bit.y }
+  const firstMeal = advanceWorld(isolate(world, [coastalHunter, bit]), 1)
   assert.equal(firstMeal.entities[bit.id].died, 1)
   assert.equal(firstMeal.entities[blob.id].contact.id, bit.id)
   assert(!firstMeal.corpses[bit.id])
@@ -97,36 +104,39 @@ test('un Bite reserva cadáveres encontrados y su propio cadáver puede alimenta
   assert(ate.entities[hungry.id].physiology.tolerances.biteCorpse)
 })
 
-test('la puesta sexual o asexual tiene entre una y diez larvas a cien kilómetros o más de todos los Blobs vivos', () => {
+test('la puesta sexual tiene entre una y diez larvas a cien kilómetros o más de todos los Blobs vivos', () => {
   const { world, blob, male, female } = founders()
   const nest = destinationAt(soupRegion, Math.PI, 120, PRIMORDIAL_RADIUS_KM)
   const host = { ...blob, x: soupRegion.x, y: soupRegion.y }
   const ready = (parent) => ({ ...parent, ...nest, energy: 100, bite: { ...parent.bite, fed: true } })
-  for (const parents of [[ready(male), ready(female)], [{ ...ready(female), sex: 'asexual' }]]) {
-    const sizes = new Set()
-    const offspring = [world.rng, 2000, 4000, 6000, 8000, 10000].flatMap((rng) => {
-      const start = isolate({ ...world, mutationRate: 1, rng }, [host, ...parents])
-      const next = advanceWorld(start, 1)
-      const clutch = Object.values(next.entities).filter((entity) => entity.bite?.stage === 'larva')
-      assert(clutch.length >= 1 && clutch.length <= maxClutchSize)
-      sizes.add(clutch.length)
-      for (const bit of clutch) {
-        assert(distanceKm(bit, next.entities[host.id], PRIMORDIAL_RADIUS_KM) >= 100)
-        assert.equal(bit.parents.length, parents.length)
-        assert.deepEqual(bit.mutations, [[0, 1, 2], [0, 1, 2]])
-      }
-      return clutch
-    })
-    assert(sizes.size > 1)
-    assert(offspring.some((bit) => biteTraits(bit).maturityDays !== 200))
-    assert(offspring.some((bit) => biteTraits(bit).nestDistanceKm > 100))
-    assert(offspring.some((bit) => biteTraits(bit).flightHours !== 7))
-  }
+  const parents = [ready(male), ready(female)]
+  const sizes = new Set()
+  const offspring = [world.rng, 2000, 4000, 6000, 8000, 10000].flatMap((rng) => {
+    const start = isolate({ ...world, mutationRate: 1, rng }, [host, ...parents])
+    const next = advanceWorld(start, 1)
+    const clutch = Object.values(next.entities).filter((entity) => entity.bite?.stage === 'larva')
+    assert(clutch.length >= 1 && clutch.length <= maxClutchSize)
+    sizes.add(clutch.length)
+    for (const bit of clutch) {
+      assert(distanceKm(bit, next.entities[host.id], PRIMORDIAL_RADIUS_KM) >= 100)
+      assert.deepEqual(bit.parents, [female.id, male.id])
+      assert(bit.sex === 'male' || bit.sex === 'female')
+      assert.deepEqual(bit.mutations, [[0, 1, 2], [0, 1, 2]])
+    }
+    return clutch
+  })
+  assert(sizes.size > 1)
+  assert(offspring.some((bit) => biteTraits(bit).maturityDays !== 200))
+  assert(offspring.some((bit) => biteTraits(bit).nestDistanceKm > 100))
+  assert(offspring.some((bit) => biteTraits(bit).flightHours !== 7))
+
+  const unpaired = advanceWorld(isolate(world, [host, ready(female)]), 1)
+  assert.equal(unpaired.nextId, world.nextId)
 
   const rival = Object.values(world.entities).find((entity) => entity.species === 'blob' && entity.id !== host.id)
   const opposite = destinationAt(host, 0, Math.PI * PRIMORDIAL_RADIUS_KM, PRIMORDIAL_RADIUS_KM)
-  const layingAdult = { ...ready(female), sex: 'asexual' }
-  const waiting = advanceWorld(isolate(world, [host, { ...rival, ...opposite }, layingAdult]), 1)
+  const layingAdult = ready(female)
+  const waiting = advanceWorld(isolate(world, [host, { ...rival, ...opposite }, ...parents]), 1)
   assert.equal(waiting.nextId, world.nextId)
   assert.equal(waiting.entities[layingAdult.id].bite.fed, true)
   assert.equal(waiting.entities[layingAdult.id].bite.nestSearchFailed, true)

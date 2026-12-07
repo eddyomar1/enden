@@ -32,8 +32,8 @@ test('una división crea una articulación visible y cambia el desplazamiento y 
   assert.equal(mutated.change.kind, 'split')
   assertConnected(mutated.body)
 
-  const place = { x: 670, y: 80 }
-  const inherited = { ...founder, ...place, parents: [founder.id], body: mutated.body,
+  const place = { x: 670, y: 180 }
+  const inherited = { ...founder, ...place, generation: 2, parents: [founder.id], body: mutated.body,
     bodyChange: mutated.change, bodyPerformance: blobBodyPerformance(mutated.body) }
   const child = addEntity(world, 'blob', place, inherited, 20)
   const control = { ...child, body: ancestralBlobBody, bodyPerformance: blobBodyPerformance(ancestralBlobBody) }

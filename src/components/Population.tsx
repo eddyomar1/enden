@@ -260,7 +260,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
           {selectedSpecies === 'bite' && <p className="field-hint">Bits (larvas) · {larvae} / Bites (adultos) · {organisms.length - larvae}</p>}
           {species[selectedSpecies].kind === 'fauna' && (
-            <p className="field-hint">{sexes.female} {sexes.female === 1 ? 'hembra' : 'hembras'} · {sexes.male} {sexes.male === 1 ? 'macho' : 'machos'}{primordial && ` · ${sexes.asexual} ${sexes.asexual === 1 ? 'asexual' : 'asexuales'}`}</p>
+            <p className="field-hint">{sexes.female} {sexes.female === 1 ? 'hembra' : 'hembras'} · {sexes.male} {sexes.male === 1 ? 'macho' : 'machos'}{sexes.asexual > 0 && ` · ${sexes.asexual} ${sexes.asexual === 1 ? 'asexual' : 'asexuales'}`}</p>
           )}
           {organisms.length ? (
             <div className="organism-list" aria-label="Organismos vivos">

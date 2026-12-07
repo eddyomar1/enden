@@ -3,7 +3,7 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, founderModes, inheritTolerance, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobFoundersPerSex, blobPopulationLimit, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Patch, Physiology } from './blob.ts'
 import { ancestralBlobBody, blobBodyPerformance, bodyChangeLabels, crossBlobBodies, mutateBlobBody } from './blobBody.ts'
 import { advanceNutrientCycle, createNutrientCycle, nutrientZoneRadius, nutrientZoneStrength, recordDecomposition, spendNutrients } from './nutrients.ts'
@@ -427,8 +427,8 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
   if (scenario === 'primordial') {
     const foodPatches = primordialPatches.filter((patch) => !patch.refuge && elements[patch.element].food > 0 && patchStrength(patch, 0) > 0)
     let foundingIndex = 0
-    for (const [sex, count] of Object.entries(founderModes) as [BlobMode, number][]) {
-      for (let index = 0; index < count; index++) {
+    for (const sex of ['female', 'male'] as const) {
+      for (let index = 0; index < blobFoundersPerSex; index++) {
         const patch = foodPatches[foundingIndex++ % foodPatches.length]
         const point = destinationAt(patch, between(world, 0, Math.PI * 2), between(world, 0.14, 1.65), PRIMORDIAL_RADIUS_KM)
         const founder = addEntity(world, 'blob', point, founderGenome(world, 'blob'), 8 + Math.floor(between(world, 0, 9))) as BlobAnimal
@@ -437,7 +437,7 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
         founder.lastReproduced = -Math.floor(between(world, 8, 19))
       }
     }
-    log(world, 'ambiente', 'Cuarenta y cinco Blobs fundaron la población en la Sopa y los bancos de biofilm.')
+    log(world, 'ambiente', `La Sopa y los bancos de biofilm recibieron ${blobFoundersPerSex} Blobs hembra y ${blobFoundersPerSex} Blobs macho.`)
     seedBites(world)
     recordSample(world)
     return world
@@ -1035,8 +1035,8 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   }
 }
 
-function recordBlobBirth(world: World, child: BlobAnimal, sexual: boolean) {
-  log(world, 'nacimiento', 'Nació ' + entityLabel(child) + (sexual ? ' por reproducción sexual.' : ' por reproducción asexual.'), undefined, child.id)
+function recordBlobBirth(world: World, child: BlobAnimal) {
+  log(world, 'nacimiento', `Nació ${entityLabel(child)} por reproducción sexual.`, undefined, child.id)
   if (child.bodyChange) {
     log(world, 'anatomía', `${entityLabel(child)} · ${bodyChangeLabels[child.bodyChange.kind]}.`, undefined, child.id)
   }
@@ -1055,52 +1055,42 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
     for (const birth of gestation.offspring) {
       const child = addEntity(world, 'blob', mother, birth) as BlobAnimal
       child.physiology = inheritTolerance(child.physiology, mother.physiology, father.physiology)
-      recordBlobBirth(world, child, true)
+      recordBlobBirth(world, child)
     }
     delete mother.gestation
   }
 
   const ready = (blob: BlobAnimal, reserve: number) =>
     !blob.gestation && readyToReproduce(world, blob) && blob.energy >= blobTraits(blob).capacity * reserve
-  for (const parent of blobs) {
-    if (plannedPopulation >= 180) break
-    if (parent.sex === 'male' || !ready(parent, parent.sex === 'asexual' ? 0.87 : 0.64)) continue
-    const clonal = parent.sex === 'asexual'
-    if (random(world) >= species.blob.fertility * (clonal ? 0.65 : 1)) continue
-    const location = { x: parent.x, y: parent.y }
-    if (clonal) {
-      const child = addEntity(world, 'blob', parent, inheritFromSingle(world, parent)) as BlobAnimal
-      child.sex = 'asexual'
-      child.physiology = inheritTolerance(child.physiology, parent.physiology)
-      recordBlobBirth(world, child, false)
-      plannedPopulation++
-    } else {
-      let father: BlobAnimal | undefined
-      let closest = 0.90
-      for (const candidate of blobs) {
-        if (candidate.sex !== 'male' || !ready(candidate, 0.69)) continue
-        if (latitudeSeparationKm(parent, candidate, PRIMORDIAL_RADIUS_KM) >= closest) continue
-        const separation = distanceKm(parent, candidate, PRIMORDIAL_RADIUS_KM)
-        if (separation >= closest) continue
-        father = candidate
-        closest = separation
-      }
-      if (!father) continue
-      const count = 2 + Math.floor(random(world) * 7)
-      if (plannedPopulation + count > 180) continue
-      const mate = father
-      const offspring = Array.from({ length: count }, () => inheritFromPair(world, parent, mate))
-      parent.gestation = { due: world.day + 10, father: father.id, offspring }
-      father.guardingMother = parent.id
-      father.energy -= blobTraits(father).capacity * breedingCosts.male / 100
-      father.lastReproduced = world.day
-      father.territoryCenter = location
-      plannedPopulation += count
-      log(world, 'interacción', `${entityLabel(parent)} comenzó una gestación de diez días.`, undefined, parent.id)
+  for (const mother of blobs) {
+    if (plannedPopulation >= blobPopulationLimit) break
+    if (mother.sex !== 'female' || !ready(mother, 0.64) || random(world) >= species.blob.fertility) continue
+    let father: BlobAnimal | undefined
+    let closest = 0.90
+    for (const candidate of blobs) {
+      if (candidate.sex !== 'male' || !ready(candidate, 0.69)) continue
+      if (latitudeSeparationKm(mother, candidate, PRIMORDIAL_RADIUS_KM) >= closest) continue
+      const separation = distanceKm(mother, candidate, PRIMORDIAL_RADIUS_KM)
+      if (separation >= closest) continue
+      father = candidate
+      closest = separation
     }
-    parent.energy -= blobTraits(parent).capacity * breedingCosts[parent.sex] / 100
-    parent.lastReproduced = world.day
-    parent.territoryCenter = location
+    if (!father) continue
+    const count = 2 + Math.floor(random(world) * 7)
+    if (plannedPopulation + count > blobPopulationLimit) continue
+    const mate = father
+    const offspring = Array.from({ length: count }, () => inheritFromPair(world, mother, mate))
+    const location = { x: mother.x, y: mother.y }
+    mother.gestation = { due: world.day + 10, father: father.id, offspring }
+    mother.energy -= blobTraits(mother).capacity * breedingCosts.female / 100
+    mother.lastReproduced = world.day
+    mother.territoryCenter = location
+    father.guardingMother = mother.id
+    father.energy -= blobTraits(father).capacity * breedingCosts.male / 100
+    father.lastReproduced = world.day
+    father.territoryCenter = location
+    plannedPopulation += count
+    log(world, 'interacción', `${entityLabel(mother)} comenzó una gestación de diez días.`, undefined, mother.id)
   }
 }
 

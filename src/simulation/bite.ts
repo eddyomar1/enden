@@ -6,7 +6,7 @@ import { PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORE
 import type { Point } from './terrain.ts'
 import { coldTolerance, polarColdDamage } from './polar.ts'
 import { individualMassKg } from './scale.ts'
-import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, isBlob, isGuardingGestation, log, random } from './world.ts'
+import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, isBlob, isGuardingGestation, log, random } from './world.ts'
 import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
 export const attachmentDays = 10
@@ -40,6 +40,7 @@ type AdultBite = Bite & { bite: Adult }
 const flightKmPerEnergy = 5
 const flightSpeed = species.bite.movement.kmPerHour
 const maximumClutchPopulation = 100
+const founderLarvae = 100
 export const fallbackNestFraction = 0.30
 const distance = (a: Point, b: Point) => distanceKm(a, b, PRIMORDIAL_RADIUS_KM)
 const antipodeKm = Math.PI * PRIMORDIAL_RADIUS_KM
@@ -92,28 +93,20 @@ function larvalState(world: World, driftTo: Point): BiteState {
 }
 
 export function seedBites(world: World) {
-  const foundersPerStage = 50
-  function founderSex(): Animal['sex'] {
-    const roll = random(world)
-    return roll < 0.5 ? 'asexual' : roll < 0.75 ? 'female' : 'male'
-  }
-  const firstGenome = () => {
+  const offsets = coastalSitesByIsland.map((sites) => Math.floor(random(world) * sites.length))
+  const islandCount = coastalSitesByIsland.length
+  for (let index = 0; index < founderLarvae; index++) {
+    const islandIndex = index % islandCount
+    const sites = coastalSitesByIsland[islandIndex]
+    const cohortSize = Math.ceil((founderLarvae - islandIndex) / islandCount)
+    const cohortIndex = Math.floor(index / islandCount)
+    const siteIndex = (offsets[islandIndex] + Math.floor(cohortIndex * sites.length / cohortSize)) % sites.length
     const birth = founderGenome(world, 'bite')
     birth.genome = [species.bite.baseline.slice(), species.bite.baseline.slice()]
-    return birth
+    const larva = addBite(world, sites[siteIndex], birth, larvalState(world, { x: soupRegion.x, y: soupRegion.y }))
+    larva.sex = index % 2 === 0 ? 'female' : 'male'
   }
-  for (let index = 0; index < foundersPerStage; index++) {
-    const point = destinationAt(soupRegion, index * 2 * Math.PI / foundersPerStage, 5 + index % 6 / 2, PRIMORDIAL_RADIUS_KM)
-    const adult = addBite(world, point, firstGenome(), { stage: 'adult', maturedOn: 0, fed: false, flightHours: 0 }, species.bite.maturity)
-    adult.sex = founderSex()
-    adult.lastReproduced = -species.bite.breedingInterval
-  }
-  const nursery = destinationAt(soupRegion, Math.PI / 2, 104, PRIMORDIAL_RADIUS_KM)
-  for (let index = 0; index < foundersPerStage; index++) {
-    const larva = addBite(world, nursery, firstGenome(), larvalState(world, { x: soupRegion.x, y: soupRegion.y }))
-    larva.sex = founderSex()
-  }
-  log(world, 'ambiente', `Llegaron ${foundersPerStage} Bites adultos y ${foundersPerStage} Bits de primera generación.`)
+  log(world, 'ambiente', `${founderLarvae} Bits de primera generación aparecieron en las costas de las islas.`)
 }
 
 function moveTowards(bite: Bite, target: Point, budget: number) {
@@ -299,7 +292,7 @@ function nearestNest(bite: AdultBite, blobs: BlobAnimal[], separation: number) {
 }
 
 function readyToLay(bite: AdultBite, day: number) {
-  return bite.died === null && !bite.bite.activity && !bite.bite.coast && bite.bite.fed && bite.energy > breedingCosts[bite.sex] + 5
+  return bite.died === null && bite.sex !== 'asexual' && !bite.bite.activity && !bite.bite.coast && bite.bite.fed && bite.energy > breedingCosts[bite.sex] + 5
     && day - bite.lastReproduced >= species.bite.breedingInterval
 }
 
@@ -312,7 +305,7 @@ function clearMating(bite: AdultBite, mate?: AdultBite) {
 }
 
 // Sample points in the water just beyond each island's shoreline.
-const coastalWaters = primordialIslands.flatMap((island) => Array.from({ length: 48 }, (_, ray) => {
+const coastalSitesByIsland = primordialIslands.map((island) => Array.from({ length: 48 }, (_, ray) => {
   const heading = ray * Math.PI * 2 / 48
   let land = 0
   let sea = 24
@@ -325,21 +318,21 @@ const coastalWaters = primordialIslands.flatMap((island) => Array.from({ length:
   return destinationAt(island, heading, sea + 0.35, PRIMORDIAL_RADIUS_KM)
 }))
 
+const coastalWaters = coastalSitesByIsland.flat()
+
 function coldDamage(world: World, bite: Bite) {
   return polarColdDamage(bite, world.day, coldTolerance(individualMassKg(world, bite), false))
 }
 
-function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, blobs: BlobAnimal[], count: number) {
+function layClutch(world: World, bite: AdultBite, mate: AdultBite, blobs: BlobAnimal[], count: number) {
   const livingBlob = nearest(bite, blobs.filter((blob) => blob.died === null))
   const driftTo = livingBlob ? { x: livingBlob.x, y: livingBlob.y } : { x: soupRegion.x, y: soupRegion.y }
   const larvae: Bite[] = []
   for (let index = 0; index < count; index++) {
-    const birth = mate ? inheritFromPair(world, bite, mate) : inheritFromSingle(world, bite)
-    const bit = addBite(world, bite, birth, larvalState(world, driftTo))
-    if (!mate) bit.sex = 'asexual'
-    larvae.push(bit)
+    const birth = inheritFromPair(world, bite, mate)
+    larvae.push(addBite(world, bite, birth, larvalState(world, driftTo)))
   }
-  for (const parent of mate ? [bite, mate] : [bite]) {
+  for (const parent of [bite, mate]) {
     parent.energy -= breedingCosts[parent.sex]
     parent.lastReproduced = world.day
     parent.bite.fed = false
@@ -347,7 +340,7 @@ function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, b
     if (target) parent.bite.coast = { target }
   }
   clearMating(bite, mate)
-  log(world, 'nacimiento', `${entityLabel(bite)} puso ${count} ${count === 1 ? 'Bit' : 'Bits'} por reproducción ${mate ? 'sexual' : 'asexual'}.`, undefined, larvae[0].id)
+  log(world, 'nacimiento', `${entityLabel(bite)} puso ${count} ${count === 1 ? 'Bit' : 'Bits'} por reproducción sexual.`, undefined, larvae[0].id)
 }
 
 export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
@@ -414,7 +407,7 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
       }
       continue
     }
-    if (bite.sex === 'female' && !mate) continue
+    if (!mate) continue
     const availableSlots = maximumClutchPopulation - living
     if (availableSlots <= 0) continue
 
