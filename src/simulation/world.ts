@@ -61,6 +61,8 @@ export type Animal = Organism & {
   destination: 'valley' | 'island' | null
   lineage: string | null
   physiology?: Physiology
+  nutrientDays?: number
+  nutrientGrowthCycles?: number
   lastEncounter?: BlobEncounter
   territoryCenter?: Point
   gestation?: { due: number; father: number; offspring: Birth[] }
@@ -197,7 +199,7 @@ export function mobility(world: World, animal: Animal) {
   const traits = isBlob(animal) ? blobTraits(animal) : null
   const flexion = traits ? 0.75 + gene(animal, 3) * 0.5 : 1
   const speed = definition.movement.kmPerHour * (0.65 + 0.7 * (traits?.tail ?? gene(animal, 1)))
-    * stats(animal).speed * growth * condition * flexion * (traits?.swimFactor ?? 1)
+    * stats(animal).speed * growth * condition * flexion * (traits?.swimFactor ?? 1) * (traits?.volumeSpeedFactor ?? 1)
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
   const kmPerDay = traits
     ? Math.min(speed * hours, Math.max(0, animal.energy) / traits.energyPerKm)
@@ -987,7 +989,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     if (patch.nutrientId === undefined) return portion * patch.strength
     return Math.min(portion, nutrientLookup.get(patch.nutrientId)?.remaining ?? 0)
   }
-  const traits = blobTraits(blob)
+  let traits = blobTraits(blob)
   const budget = mobility(world, blob).kmPerDay
   const center = blob.territoryCenter
   const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
@@ -1069,16 +1071,26 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const exposures = new Map<ElementId, number>()
   let intake = 0
   let source: number | undefined
+  let insideNutrientZone = false
   for (const entry of patches) {
     const patch = currentPatch(entry)
     if (!patch || patch.strength <= 0 || latitudeSeparationKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm
       || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
+    if (patch.nutrientId !== undefined) insideNutrientZone = true
     exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, patch.strength))
     const available = rationFrom(patch)
     if (available > intake) {
       intake = available
       source = patch.nutrientId
     }
+  }
+  blob.nutrientDays = insideNutrientZone ? (blob.nutrientDays ?? 0) + 1 : 0
+  if (insideNutrientZone && blob.nutrientDays % 15 === 0) {
+    blob.nutrientGrowthCycles = (blob.nutrientGrowthCycles ?? 0) + 1
+    const grown = blobTraits(blob)
+    blob.energy += grown.capacity - traits.capacity
+    traits = grown
+    log(world, 'ambiente', `${entityLabel(blob)} aumentó su volumen corporal un 0,25 % tras 15 días en una zona de nutrientes.`, undefined, blob.id)
   }
   for (const [element, strength] of exposures) blobContact(blob, element, world.day, strength)
   const absorption = 0.78 + gene(blob, 2) * 0.52

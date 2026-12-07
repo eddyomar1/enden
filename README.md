@@ -32,6 +32,8 @@ Al desaparecer cualquier cadáver aparece de inmediato una zona de nutrientes en
 
 Los Blobs descuentan de la reserva lo que absorben y la zona se contrae conforme se consume. El biofilm también dificulta la adhesión de los Bites mientras la zona está activa. Una zona se dispersa como máximo a los 300 días de aparecer, con una reducción gradual en los últimos cien días. Puedes ver el saldo y el radio en **Poblaciones → Zonas de nutrientes por descomposición**, o localizarla desde **Ir a una región** en el globo.
 
+Un Blob que permanezca dentro de una zona de nutrientes durante 15 días consecutivos aumenta su volumen corporal un 0,25 %. Cada nuevo bloque de 15 días repite el crecimiento. La capacidad máxima de energía y la masa aumentan con el volumen, mientras que la velocidad disminuye ligeramente por su mayor grosor, de forma independiente de la longitud de la cola. Al salir de todas las zonas, se reinicia el conteo de días; el crecimiento ya adquirido permanece y no modifica el genoma de sus crías.
+
 ### Evolución anatómica de los Blobs
 
 Los fundadores comparten dos huesos, una articulación y un músculo caudal. El genoma estructural indica cómo se conectan sus segmentos y dónde se ancla y se activa cada músculo. En cada reproducción pueden aparecer divisiones, duplicaciones, conexiones nuevas, cambios de forma o pérdidas de piezas. Las crías sexuales pueden combinar segmentos y músculos de ambos padres. Las piezas heredadas conservan su identificador para poder seguirlas en el linaje.
