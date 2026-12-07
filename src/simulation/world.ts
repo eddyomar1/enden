@@ -5,7 +5,7 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobFoundersPerSex, blobPopulationLimit, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobPopulationLimit, maxBlobFounders, minBlobFounders, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Patch, Physiology } from './blob.ts'
 import { ancestralBlobBody, blobBodyPerformance, bodyChangeLabels, crossBlobBodies, mutateBlobBody } from './blobBody.ts'
 import { advanceNutrientCycle, createNutrientCycle, nutrientZoneRadius, nutrientZoneStrength, recordDecomposition, spendNutrients } from './nutrients.ts'
@@ -437,9 +437,11 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
   }
   if (scenario === 'primordial') {
     const foodPatches = primordialPatches.filter((patch) => !patch.refuge && elements[patch.element].food > 0 && patchStrength(patch, 0) > 0)
+    const founderCount = minBlobFounders + Math.floor(random(world) * (maxBlobFounders - minBlobFounders + 1))
+    const femaleCount = Math.floor(founderCount / 2)
     let foundingIndex = 0
     for (const sex of ['female', 'male'] as const) {
-      for (let index = 0; index < blobFoundersPerSex; index++) {
+      for (let index = 0; index < (sex === 'female' ? femaleCount : founderCount - femaleCount); index++) {
         const patch = foodPatches[foundingIndex++ % foodPatches.length]
         const point = destinationAt(patch, between(world, 0, Math.PI * 2), between(world, 0.14, 1.65), PRIMORDIAL_RADIUS_KM)
         const founder = addEntity(world, 'blob', point, founderGenome(world, 'blob'), 8 + Math.floor(between(world, 0, 9))) as BlobAnimal
@@ -448,7 +450,7 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
         founder.lastReproduced = -Math.floor(between(world, 8, 19))
       }
     }
-    log(world, 'ambiente', `La Sopa y los bancos de biofilm recibieron ${blobFoundersPerSex} Blobs hembra y ${blobFoundersPerSex} Blobs macho.`)
+    log(world, 'ambiente', `La Sopa y los bancos de biofilm recibieron ${founderCount} Blobs, repartidos entre hembras y machos.`)
     seedBites(world)
     recordSample(world)
     return world
@@ -964,7 +966,7 @@ type DailyPatch = Patch & { strength: number; nutrientId?: number }
 type NutrientLookup = Map<number, NutrientZone>
 
 function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey: Bite[], guardedBodies: Entity[],
-  patches: DailyPatch[], nutrientLookup: NutrientLookup, hasNutrients: boolean) {
+  patches: DailyPatch[], nutrientLookup: NutrientLookup, hasNutrients: boolean, adultBites: Bite[]) {
   const currentPatch = (patch: DailyPatch) => {
     if (patch.nutrientId === undefined) return patch
     const zone = nutrientLookup.get(patch.nutrientId)
@@ -981,10 +983,19 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
   let hunting = (blob.energy < traits.capacity * 0.91 || (blob.vitals?.hunger ?? 0) > 0.75) ? findAquaticPrey(blob, aquaticPrey, inTerritory, senses(blob, hasNutrients ? 4.5 : 12).vision) : undefined
   let scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, senses(blob, hasNutrients ? 2.2 : 5).smell)
+  const perceptionKm = 3 + 9 * stats(blob).intuition * stats(blob).vision
+  let nearestBite: Bite | undefined
+  let biteDistance = perceptionKm
+  for (const bite of adultBites) {
+    if (bite.died !== null || bite.bite.stage !== 'adult'
+      || latitudeSeparationKm(blob, bite, PRIMORDIAL_RADIUS_KM) >= biteDistance) continue
+    const separation = distanceKm(blob, bite, PRIMORDIAL_RADIUS_KM)
+    if (separation < biteDistance) { nearestBite = bite; biteDistance = separation }
+  }
   let target: DailyPatch | undefined
-  let best = 0
+  let best = -Infinity
   const nearbyFood = (hunting?.separation ?? scavenging?.separation ?? Infinity) <= 1.5
-  const pursueAnimal = (hunting || scavenging) && (hasNutrients || nearbyFood)
+  const pursueAnimal = !nearestBite && (hunting || scavenging) && (hasNutrients || nearbyFood)
   for (const entry of pursueAnimal ? [] : patches) {
     const patch = currentPatch(entry)
     if (!patch) continue
@@ -995,7 +1006,9 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     const decayDeposit = patch.nutrientId !== undefined
     const searchRange = 11 + gene(blob, 3) * 5 + 8 * (1 - traits.muscle)
     if (trip > searchRange + (decayDeposit ? 10 : 0)) continue
-    const score = food - trip * (decayDeposit ? 0.40 : 0.55)
+    const safety = nearestBite ? distanceKm(patch, nearestBite, PRIMORDIAL_RADIUS_KM) - biteDistance : 0
+    if (nearestBite && safety <= 0) continue
+    const score = nearestBite ? -trip + Math.min(safety, perceptionKm) * 0.12 : food - trip * (decayDeposit ? 0.40 : 0.55)
     if (score > best) { target = patch; best = score }
   }
 
@@ -1004,10 +1017,12 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     scavenging = undefined
   }
   const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
-  const destination = hunting?.target ?? scavenging?.body ?? (direct ? target : undefined)
+  const escape = nearestBite && (!target || distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) < 0.5)
+    ? destinationAt(blob, bearingTo(nearestBite, blob), Math.min(budget, perceptionKm), PRIMORDIAL_RADIUS_KM) : undefined
+  const destination = escape ?? (!nearestBite ? hunting?.target ?? scavenging?.body : undefined) ?? (direct ? target : undefined)
   let heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
   const foodDistance = hunting?.separation ?? scavenging?.separation
-  let travel = foodDistance !== undefined ? Math.min(budget, foodDistance) : budget * (direct ? 1 : 0.58)
+  let travel = !nearestBite && foodDistance !== undefined ? Math.min(budget, foodDistance) : budget * (destination ? 1 : 0.58)
   let point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
   if (center && !inTerritory(point)) {
     heading = bearingTo(blob, center)
@@ -1068,7 +1083,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     } else if (updated) nutrientLookup.set(source, updated)
   }
   if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
-  if (hunting && distanceKm(blob, hunting.target, PRIMORDIAL_RADIUS_KM) <= 0.065 * stats(hunting.target).size) {
+  if (!nearestBite && hunting && distanceKm(blob, hunting.target, PRIMORDIAL_RADIUS_KM) <= 0.065 * stats(hunting.target).size) {
     const prey = hunting.target
     const larva = prey.bite.stage === 'larva'
     blob.energy = Math.min(traits.capacity, blob.energy + elements.bit.food)
@@ -1191,12 +1206,13 @@ function advancePrimordial(world: World) {
   for (const zone of world.nutrients.zones) {
     patches.push({ ...zone, element: 'biofilm', strength: 1, nutrientId: zone.id })
   }
+  const adultBites = bites.filter((bite) => bite.died === null && bite.bite.stage === 'adult')
   for (const blob of blobs) {
     const damage = polarColdDamage(blob, world.day, coldTolerance(individualMassKg(world, blob), true))
     blob.energy -= damage
     injure(blob, damage)
     if (damage > 0 && (blob.energy <= 0 || blob.vitals?.health === 0)) die(world, blob, 'exposición al frío')
-    else swimBlob(world, blob, corpses, aquaticPrey, guardedBodies, patches, nutrientLookup, hasNutrients)
+    else swimBlob(world, blob, corpses, aquaticPrey, guardedBodies, patches, nutrientLookup, hasNutrients, adultBites)
   }
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]

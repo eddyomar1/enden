@@ -8,8 +8,9 @@ import type { BlobAnimal } from './world.ts'
 import { ancestralBlobBody, blobBodyPerformance } from './blobBody.ts'
 
 export type BlobMode = 'female' | 'male' | 'asexual'
-export const blobFoundersPerSex = 250
-export const blobPopulationLimit = 600
+export const minBlobFounders = 500
+export const maxBlobFounders = 1500
+export const blobPopulationLimit = 1650
 export const breedingCosts: Record<BlobMode, number> = { female: 10, male: 40, asexual: 60 }
 export const soupEndDay = 100
 export const sexualBlobMutationMultiplier = 2

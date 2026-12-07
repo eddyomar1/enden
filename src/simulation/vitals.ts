@@ -2,7 +2,7 @@ import { clamp } from './terrain.ts'
 
 export const vitalGenes = {
   health: 1, speed: 1, stamina: 1, size: 1, vision: 1, angle: 1,
-  hearing: 1, smell: 1, timidity: 1, aggression: 1, reaction: 1, metabolism: 1,
+  hearing: 1, smell: 1, timidity: 1, aggression: 1, reaction: 1, metabolism: 1, intuition: 1,
 }
 
 export type VitalGenes = typeof vitalGenes

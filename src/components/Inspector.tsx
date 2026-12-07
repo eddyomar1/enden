@@ -72,6 +72,7 @@ function VitalProfile({ world, entity }: { world: World; entity: Entity }) {
     ['', 'Agresividad / defensa', `×${number.format(inherited.aggression)}`, true],
     ['', 'Retraso de reacción', `${number.format(250 * inherited.reaction)} ms`, true],
     ['', 'Metabolismo', `×${number.format(inherited.metabolism)}`, true],
+    ...(isBlob(entity) ? [['', 'Intuición', `${number.format(3 + 9 * inherited.intuition * inherited.vision)} km de detección de Bites`, true] as const] : []),
   ] as const
   return <details className="vital-profile">
     <summary>Características y herencia</summary>
