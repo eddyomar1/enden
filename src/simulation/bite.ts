@@ -2,8 +2,8 @@ import { blobTraits, breedingCosts, patchRadiusKm, primordialPatches } from './b
 import { nutrientZoneRadius } from './nutrients.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { species } from './species.ts'
-import { PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORELINE, soupRegion } from './terrain.ts'
-import type { Point } from './terrain.ts'
+import { equatorialArchipelago, islandTerrainHeight, PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORELINE, soupRegion } from './terrain.ts'
+import type { IslandShape, Point } from './terrain.ts'
 import { coldTolerance, polarColdDamage } from './polar.ts'
 import { individualMassKg } from './scale.ts'
 import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, isBlob, isGuardingGestation, log, random } from './world.ts'
@@ -139,11 +139,6 @@ export function advanceBits(world: World, bites: Bite[]) {
     if (age >= maturity) {
       bite.bite = { stage: 'adult', maturedOn: world.day, flightHours: 0, fed: false }
       log(world, 'interacción', `${entityLabel(bite)} completó la metamorfosis y se convirtió en Bite.`, undefined, bite.id)
-      continue
-    }
-    bite.energy -= coldDamage(world, bite)
-    if (bite.energy <= 0) {
-      die(world, bite, 'exposición al frío')
       continue
     }
     if (age >= nurseryDays(bite)) {
@@ -305,20 +300,23 @@ function clearMating(bite: AdultBite, mate?: AdultBite) {
 }
 
 // Sample points in the water just beyond each island's shoreline.
-const coastalSitesByIsland = primordialIslands.map((island) => Array.from({ length: 48 }, (_, ray) => {
-  const heading = ray * Math.PI * 2 / 48
-  let land = 0
-  let sea = 24
-  for (let iteration = 0; iteration < 14; iteration++) {
-    const midpoint = (land + sea) / 2
-    const sample = destinationAt(island, heading, midpoint, PRIMORDIAL_RADIUS_KM)
-    if (primordialTerrainHeight(sample.x, sample.y) > SHORELINE) land = midpoint
-    else sea = midpoint
-  }
-  return destinationAt(island, heading, sea + 0.35, PRIMORDIAL_RADIUS_KM)
-}))
+function sampleCoastalWater(island: IslandShape) {
+  return Array.from({ length: 48 }, (_, ray) => {
+    const heading = ray * Math.PI * 2 / 48
+    let land = 0
+    let sea = 24
+    for (let iteration = 0; iteration < 14; iteration++) {
+      const midpoint = (land + sea) / 2
+      const sample = destinationAt(island, heading, midpoint, PRIMORDIAL_RADIUS_KM)
+      if (islandTerrainHeight(sample.x, sample.y, island) > SHORELINE) land = midpoint
+      else sea = midpoint
+    }
+    return destinationAt(island, heading, sea + 0.35, PRIMORDIAL_RADIUS_KM)
+  }).filter(({ x, y }) => primordialTerrainHeight(x, y) <= SHORELINE)
+}
 
-const coastalWaters = coastalSitesByIsland.flat()
+const coastalSitesByIsland = primordialIslands.map(sampleCoastalWater)
+const coastalWaters = [...coastalSitesByIsland.flat(), ...equatorialArchipelago.islands.flatMap(sampleCoastalWater)]
 
 function coldDamage(world: World, bite: Bite) {
   return polarColdDamage(bite, world.day, coldTolerance(individualMassKg(world, bite), false))

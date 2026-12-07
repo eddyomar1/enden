@@ -11,7 +11,7 @@ import { adultSize, individualSize, PLANET_RADIUS_KM } from '../.test-build/scal
 import { applyUpdate, createLab, reduce, updateFrom } from '../.test-build/lab.js'
 import { bearingTo, destinationAt, distanceKm } from '../.test-build/geography.js'
 import { crossingY, foundingRegion, KM_PER_UNIT, longitudeDelta, onLand, wrapLongitude, withinWorld, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, zones } from '../.test-build/terrain.js'
-import { PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORELINE, soupRegion } from '../.test-build/terrain.js'
+import { equatorialArchipelago, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORELINE, soupRegion } from '../.test-build/terrain.js'
 import { blobClash, blobTraits, breedingCosts, createPhysiology, expose, inheritTolerance, primordialPatches, soupNutrients } from '../.test-build/blob.js'
 
 const createWorld = (seed) => createScenario(seed, 'classic')
@@ -370,6 +370,26 @@ test('el Axial desarrolla un esqueleto a escala a partir de alelos heredados y m
     })
   }
   assert(mutations > 0 && mutations < juveniles.length * 12 * 0.2)
+})
+
+test('el archipiélago ecuatorial suma cerca de 100 km² de tierra y tiene canales entre las islas', () => {
+  const { islands, y: equator } = equatorialArchipelago
+  const west = Math.floor(Math.min(...islands.map((island) => island.x - island.extent)))
+  const east = Math.ceil(Math.max(...islands.map((island) => island.x + island.extent)))
+  const north = Math.floor(Math.min(...islands.map((island) => island.y - island.extent)))
+  const south = Math.ceil(Math.max(...islands.map((island) => island.y + island.extent)))
+  let landCells = 0
+  for (let x = west; x < east; x++) {
+    for (let y = north; y < south; y++) {
+      if (primordialTerrainHeight(x + 0.5, y + 0.5) > SHORELINE) landCells++
+    }
+  }
+  const area = landCells * PRIMORDIAL_AREA_KM2 / (WORLD_WIDTH * WORLD_HEIGHT)
+  assert(Math.abs(area - 100) <= 5, `Área estimada: ${area} km²`)
+  for (let index = 1; index < islands.length; index++) {
+    const channel = (islands[index - 1].x + islands[index].x) / 2
+    assert(primordialTerrainHeight(channel, equator) <= SHORELINE)
+  }
 })
 
 test('La Sopa arranca con 200 Blobs en las zonas de alimento y 100 Bits en las costas', () => {

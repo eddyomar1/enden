@@ -28,8 +28,10 @@ export function clamp(value: number, min: number, max: number) {
 }
 
 function island(x: number, y: number, rx: number, ry: number, tilt: number, phase: number) {
-  return { x, y, rx, ry, cos: Math.cos(tilt), sin: Math.sin(tilt), phase }
+  return { x, y, rx, ry, cos: Math.cos(tilt), sin: Math.sin(tilt), phase, extent: 1.35 * Math.max(rx, ry) }
 }
+
+export type IslandShape = ReturnType<typeof island>
 
 const bruma = island(352, 264, 257, 187, -0.29, 0.8)
 const junco = island(zones.island.x, zones.island.y, 132, 107, 0.31, 3.3)
@@ -41,11 +43,36 @@ export const primordialIslands = [
   { ...island(915, 210, 37, 43, -0.2, 1.9), name: 'Isla del Arrecife' },
 ]
 
-export function primordialTerrainHeight(x: number, y: number) {
-  return Math.max(...primordialIslands.map((shape) => islandHeight(x, y, shape))) + roughnessAt(x, y)
+export const equatorialArchipelago = {
+  name: 'Archipiélago Ecuatorial',
+  x: 604,
+  y: WORLD_HEIGHT / 2,
+  islands: [
+    island(533, 268, 10.4, 8.5, -0.3, 1.2),
+    island(559, 272, 11.4, 9.7, 0.3, 2.7),
+    island(589, 266, 10.5, 8.5, -0.2, 0.5),
+    island(616, 271, 11.5, 9.6, 0.2, 3.1),
+    island(646, 268, 11, 8.5, -0.25, 1.5),
+    island(673, 272, 10.3, 7.8, 0.35, 2.3),
+  ],
 }
 
-function islandHeight(x: number, y: number, shape: ReturnType<typeof island>) {
+const primordialLand = [...primordialIslands, ...equatorialArchipelago.islands]
+
+export function primordialTerrainHeight(x: number, y: number) {
+  let height = -1
+  for (const shape of primordialLand) {
+    if (Math.abs(x - shape.x) > shape.extent || Math.abs(y - shape.y) > shape.extent) continue
+    height = Math.max(height, islandTerrainHeight(x, y, shape))
+  }
+  return height
+}
+
+export function islandTerrainHeight(x: number, y: number, shape: IslandShape) {
+  return islandHeight(x, y, shape) + roughnessAt(x, y)
+}
+
+function islandHeight(x: number, y: number, shape: IslandShape) {
   const dx = x - shape.x
   const dy = y - shape.y
   const nx = (dx * shape.cos + dy * shape.sin) / shape.rx

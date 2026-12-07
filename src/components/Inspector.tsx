@@ -64,7 +64,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const development = isBite(entity) ? biteTraits(entity) : null
   const activity = bite?.stage === 'adult' ? bite.activity : undefined
   const coast = bite?.stage === 'adult' ? bite.coast : undefined
-  const cold = blob || bite ? coldTolerance(size.massKg, blob) : null
+  const cold = bite?.stage === 'larva' ? 1 : blob || bite ? coldTolerance(size.massKg, blob) : null
   const coldDamage = cold === null ? 0 : polarColdDamage(entity, entity.died ?? world.day, cold)
   const corpse = world.corpses[entity.id]
   const owner = corpse?.reservedBy === undefined ? undefined : world.entities[corpse.reservedBy]
@@ -96,7 +96,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' && entity.sex !== 'asexual' ? 'Sexual' : 'Asexual'}</dd></div>
-        {cold !== null && <div><dt>Tolerancia al frío</dt><dd>{distance.format(cold * 100)} % menos daño
+        {cold !== null && <div><dt>Tolerancia al frío</dt><dd>{bite?.stage === 'larva' ? 'Inmune en fase larvaria' : `${distance.format(cold * 100)} % menos daño`}
           {coldDamage > 0 && ` · ${distance.format(coldDamage)} puntos/día en esta ubicación`}</dd></div>}
         {bite && development && <>
           <div><dt>Duración larvaria</dt><dd>{development.maturityDays} días</dd></div>

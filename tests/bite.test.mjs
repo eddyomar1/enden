@@ -57,6 +57,19 @@ test('un Bit fundador es vulnerable en su costa y se convierte en Bite al día 2
   assert.equal(loss.entities[bit.id].bite.stage, 'larva')
 })
 
+test('un Bit resiste el frío polar hasta que completa la metamorfosis', () => {
+  const { world, bit } = founders()
+  const polarWater = { x: 100, y: 1 }
+  const larva = { ...bit, ...polarWater, energy: 8, bite: { stage: 'larva', driftTo: polarWater } }
+  const day199 = advanceWorld(isolate(world, [larva]), 199)
+  assert.equal(day199.entities[bit.id].died, null)
+  assert.equal(day199.entities[bit.id].energy, 8)
+  const day200 = advanceWorld(day199, 1)
+  assert.equal(day200.entities[bit.id].bite.stage, 'adult')
+  assert.equal(day200.entities[bit.id].died, 200)
+  assert(day200.events.some((event) => event.entity === bit.id && event.text.includes('exposición al frío')))
+})
+
 test('la adhesión mata en el día diez y reserva el cadáver durante cinco días', () => {
   const { world, blob, male } = founders()
   const host = { ...blob, x: soupRegion.x, y: soupRegion.y }
