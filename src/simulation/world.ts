@@ -1286,7 +1286,6 @@ export function compactWorld(world: World) {
     }
   }
   const keep = new Set([...world.active, ...Object.keys(world.corpses).map(Number),
-    ...Object.values(world.lineages).flatMap((lineage) => lineage.specimen === null ? [] : [lineage.specimen]),
     ...[...anchors.values()].map((entity) => entity.id)])
   for (const entity of Object.values(world.entities)) {
     if (entity.died !== null && entity.died <= cutoff && !keep.has(entity.id)) delete world.entities[entity.id]
