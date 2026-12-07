@@ -280,7 +280,6 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
               {world.nutrients.zones.map((area) => <li key={area.id}>Zona {area.id} · {Math.round(area.remaining)} de {Math.round(area.initial)} puntos
                 {' · '}{nutrientZoneRadius(area, world.day).toFixed(1).replace('.', ',')} km de radio</li>)}
             </ul> : <p className="small-empty">No hay zonas activas.</p>}
-            {world.nutrients.pending.length > 0 && <p className="field-hint">Próxima zona en el día {world.nutrients.pending[0].opens}.</p>}
           </details>}
           {primordial && <details className="corpse-list">
             <summary>Cadáveres ({corpses.length})</summary>

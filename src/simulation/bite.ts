@@ -7,7 +7,7 @@ import { equatorialArchipelago, islandTerrainHeight, PRIMORDIAL_RADIUS_KM, primo
 import type { IslandShape, Point } from './terrain.ts'
 import { coldTolerance, polarColdDamage } from './polar.ts'
 import { individualMassKg } from './scale.ts'
-import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, isBlob, isGuardingGestation, log, random } from './world.ts'
+import { addEntity, ageOf, depositCorpseNutrients, die, entityLabel, founderGenome, gene, inheritFromPair, isBlob, isGuardingGestation, log, random } from './world.ts'
 import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
 export const attachmentDays = 10
@@ -221,6 +221,7 @@ function followMeal(world: World, bite: AdultBite, activity: BiteActivity) {
     updateVitals(bite, 0.5, 0.3, 0)
     if (world.day - activity.since < feedingDays) return
     delete world.corpses[corpse.id]
+    depositCorpseNutrients(world, world.entities[corpse.id])
     delete bite.bite.activity
     bite.bite.fed = true
     log(world, 'interacción', `${entityLabel(bite)} terminó de comer a ${entityLabel(world.entities[corpse.id])} y ya puede buscar una puesta.`, undefined, bite.id)

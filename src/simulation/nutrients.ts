@@ -1,70 +1,63 @@
-import { distanceKm } from './geography.ts'
+import { bearingTo, destinationAt, distanceKm } from './geography.ts'
 import { PRIMORDIAL_RADIUS_KM } from './terrain.ts'
 import type { Point } from './terrain.ts'
 
 export const nutrientZoneColor = '#b4edbd'
-export const nutrientDelay = 500
-export const bodiesPerZone = 3
 export const nutrientLifetime = 300
 export const nutrientFadeDays = 100
-const accumulationWindow = 240
-const clusterRadiusKm = 4
+export const nutrientMergeBonus = 0.10
 
-type Cluster = Point & { bodies: number; points: number; updated: number }
-type PendingZone = Point & { id: number; opens: number; points: number }
 export type NutrientZone = Point & { id: number; initial: number; remaining: number; expires: number; radiusKm: number }
 export type NutrientCycle = {
-  clusters: readonly Cluster[]
-  pending: readonly PendingZone[]
   zones: readonly NutrientZone[]
   nextId: number
 }
 
 export function createNutrientCycle(): NutrientCycle {
-  return { clusters: [], pending: [], zones: [], nextId: 1 }
+  return { zones: [], nextId: 1 }
+}
+
+function zoneRadius(points: number) {
+  return 0.7 + 0.55 * Math.sqrt(points / 50)
 }
 
 export function recordDecomposition(cycle: NutrientCycle, point: Point, day: number, points: number) {
-  if (points <= 0) return
-  let nearest = -1
-  let closest = clusterRadiusKm
-  for (const [index, cluster] of cycle.clusters.entries()) {
-    if (day - cluster.updated > accumulationWindow) continue
-    const separation = distanceKm(point, cluster, PRIMORDIAL_RADIUS_KM)
-    if (separation > closest) continue
-    closest = separation
-    nearest = index
+  if (points <= 0) return undefined
+  let zone: NutrientZone = {
+    ...point, id: cycle.nextId++, initial: points, remaining: points,
+    expires: day + nutrientLifetime, radiusKm: zoneRadius(points),
   }
-  const previous = cycle.clusters[nearest]
-  const cluster = previous
-    ? { ...previous, bodies: previous.bodies + 1, points: previous.points + points, updated: day }
-    : { x: point.x, y: point.y, bodies: 1, points, updated: day }
-  if (cluster.bodies >= bodiesPerZone) {
-    cycle.clusters = cycle.clusters.filter((_, index) => index !== nearest)
-    cycle.pending = [...cycle.pending, {
-      id: cycle.nextId++, x: cluster.x, y: cluster.y, opens: day + nutrientDelay, points: cluster.points,
-    }]
-  } else {
-    cycle.clusters = nearest < 0 ? [...cycle.clusters, cluster]
-      : cycle.clusters.map((entry, index) => index === nearest ? cluster : entry)
+  const mergedIds: number[] = []
+  let zones = [...cycle.zones]
+  for (let index = 0; index < zones.length;) {
+    const neighbor = zones[index]
+    const contact = distanceKm(zone, neighbor, PRIMORDIAL_RADIUS_KM)
+      <= nutrientZoneRadius(zone, day) + nutrientZoneRadius(neighbor, day)
+    if (!contact) {
+      index++
+      continue
+    }
+    const total = zone.remaining + neighbor.remaining
+    const center = destinationAt(zone, bearingTo(zone, neighbor),
+      distanceKm(zone, neighbor, PRIMORDIAL_RADIUS_KM) * neighbor.remaining / total, PRIMORDIAL_RADIUS_KM)
+    const radiusKm = Math.hypot(nutrientZoneRadius(zone, day), nutrientZoneRadius(neighbor, day))
+      * Math.sqrt(1 + nutrientMergeBonus)
+    mergedIds.push(zone.id, neighbor.id)
+    zone = {
+      ...center, id: cycle.nextId++, initial: total * (1 + nutrientMergeBonus),
+      remaining: total * (1 + nutrientMergeBonus), radiusKm, expires: day + nutrientLifetime,
+    }
+    zones.splice(index, 1)
+    index = 0
   }
+  cycle.zones = [...zones, zone]
+  return { zone, mergedIds: [...new Set(mergedIds)] }
 }
 
 export function advanceNutrientCycle(cycle: NutrientCycle, day: number) {
-  if (cycle.clusters.some(({ updated }) => day - updated > accumulationWindow)) {
-    cycle.clusters = cycle.clusters.filter(({ updated }) => day - updated <= accumulationWindow)
-  }
   const expired = cycle.zones.filter(({ expires }) => day >= expires)
   if (expired.length) cycle.zones = cycle.zones.filter(({ expires }) => day < expires)
-  const activated = cycle.pending.filter(({ opens }) => day >= opens).map(({ id, x, y, points, opens }): NutrientZone => ({
-    id, x, y, initial: points, remaining: points, expires: opens + nutrientLifetime,
-    radiusKm: 4.5 + Math.min(3, points / 1200),
-  }))
-  if (activated.length) {
-    cycle.pending = cycle.pending.filter(({ opens }) => day < opens)
-    cycle.zones = [...cycle.zones, ...activated]
-  }
-  return { expired, activated }
+  return { expired }
 }
 
 export function nutrientZoneStrength(zone: NutrientZone, day: number) {

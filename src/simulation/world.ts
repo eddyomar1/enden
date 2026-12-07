@@ -927,6 +927,15 @@ function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity:
   return nearest && { body: nearest, separation: closest }
 }
 
+export function depositCorpseNutrients(world: World, body: Entity) {
+  const points = isBlob(body) ? blobTraits(body).capacity : 50
+  const created = recordDecomposition(world.nutrients, body, world.day, points)
+  if (!created) return
+  log(world, 'ambiente', created.mergedIds.length
+    ? `Las zonas de nutrientes ${created.mergedIds.join(', ')} se fusionaron en la zona ${created.zone.id} con ${Math.round(created.zone.remaining)} puntos.`
+    : `Apareció la zona de nutrientes ${created.zone.id} con ${Math.round(points)} puntos.`)
+}
+
 function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnType<typeof blobTraits>) {
   const corpse = world.corpses[body.id]
   if (!corpse || corpse.reservedBy !== undefined || corpse.eaters.includes(blob.id)
@@ -941,7 +950,10 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
   updateVitals(blob, gained / 60, 0.2, 0)
   const eaters = [...corpse.eaters, blob.id]
   const depleted = eaters.length >= corpseMeals
-  if (depleted) delete world.corpses[body.id]
+  if (depleted) {
+    delete world.corpses[body.id]
+    depositCorpseNutrients(world, body)
+  }
   else world.corpses[body.id] = { ...corpse, eaters }
   const damage = Math.round(meal.damage * 100) / 100
   log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${Math.round(gained * 100) / 100} de energía y recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
@@ -1162,17 +1174,14 @@ function advancePrimordial(world: World) {
     else if (patch.element === 'salt') log(world, 'ambiente', 'Desapareció la llanura salina.')
     else if (patch.element === 'vent') log(world, 'ambiente', 'Desaparecieron las surgencias termales.')
   }
+  const { expired } = advanceNutrientCycle(world.nutrients, world.day)
+  for (const zone of expired) log(world, 'ambiente', `Se dispersó la zona de nutrientes ${zone.id}.`)
   const corpses = Object.values(world.corpses).filter((corpse) => {
     if (world.day < corpse.expires || corpse.reservedBy !== undefined) return true
-    const remaining = Math.max(0, 1 - corpse.eaters.length / corpseMeals)
-    const yieldPoints = 900 + ((Math.imul(corpse.id, 0x9e3779b1) ^ world.seed) >>> 0) % 401
-    recordDecomposition(world.nutrients, world.entities[corpse.id], world.day, yieldPoints * remaining)
+    depositCorpseNutrients(world, world.entities[corpse.id])
     delete world.corpses[corpse.id]
     return false
   })
-  const { expired, activated } = advanceNutrientCycle(world.nutrients, world.day)
-  for (const zone of expired) log(world, 'ambiente', `Se dispersó la zona de nutrientes ${zone.id}.`)
-  for (const zone of activated) log(world, 'ambiente', `Apareció la zona de nutrientes ${zone.id} con ${Math.round(zone.initial)} puntos de alimento.`)
   const blobs: BlobAnimal[] = []
   const bites: Bite[] = []
   for (const id of world.active) {
@@ -1290,9 +1299,9 @@ export function compactWorld(world: World) {
   for (const entity of Object.values(world.entities)) {
     if (entity.died !== null && entity.died <= cutoff && !keep.has(entity.id)) delete world.entities[entity.id]
   }
-  const relevantZones = new Set([...world.nutrients.zones, ...world.nutrients.pending].map((zone) => zone.id))
+  const relevantZones = new Set(world.nutrients.zones.map((zone) => zone.id))
   world.interventions = world.interventions.filter((event) => {
-    const nutrient = event.text.match(/zona de nutrientes (\d+)/)
+    const nutrient = event.text.match(/(?:zona de nutrientes|se fusionaron en la zona) (\d+)/)
     return !nutrient || relevantZones.has(Number(nutrient[1]))
   })
 }
