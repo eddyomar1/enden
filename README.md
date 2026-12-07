@@ -28,7 +28,9 @@ En las crías de Blob, la probabilidad de mutación por alelo duplica la tasa ba
 
 ### Nutrientes por descomposición
 
-Al desaparecer cualquier cadáver aparece de inmediato una zona de nutrientes en su posición, tanto si terminó de descomponerse como si fue consumido. Los cadáveres de Bite aportan 50 puntos de energía. Los de Blob aportan tantos puntos como la capacidad máxima de energía de ese individuo. Si dos zonas se tocan, se fusionan: sus reservas restantes se suman y reciben un 10 % adicional. La zona resultante abarca un área mayor.
+Al desaparecer cualquier cadáver se programa una zona de nutrientes en su posición, tanto si terminó de descomponerse como si fue consumido. La zona aparece **500 días después de la desaparición del cadáver**. Los cadáveres de Bite aportan 50 puntos de energía. Los de Blob aportan tantos puntos como la capacidad máxima de energía de ese individuo. Si dos zonas activas se tocan, se fusionan: sus reservas restantes se suman y reciben un 10 % adicional. La zona resultante abarca un área mayor.
+
+Cada zona admite como máximo 2000 puntos. Si una nueva reserva o una fusión supera ese límite, se divide en dos zonas con la mitad de los puntos cada una. Si una mitad todavía supera 2000, se vuelve a dividir. Las zonas resultantes no pueden volver a fusionarse con ninguna otra y derivan 0,04 km por día en direcciones opuestas; el ángulo de separación se elige con la semilla de la simulación.
 
 Los Blobs descuentan de la reserva lo que absorben y la zona se contrae conforme se consume. El biofilm también dificulta la adhesión de los Bites mientras la zona está activa. Una zona se dispersa como máximo a los 300 días de aparecer, con una reducción gradual en los últimos cien días. Puedes ver el saldo y el radio en **Poblaciones → Zonas de nutrientes por descomposición**, o localizarla desde **Ir a una región** en el globo.
 

@@ -931,11 +931,15 @@ function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity:
 
 export function depositCorpseNutrients(world: World, body: Entity) {
   const points = isBlob(body) ? blobTraits(body).capacity : 50
-  const created = recordDecomposition(world.nutrients, body, world.day, points)
-  if (!created) return
-  log(world, 'ambiente', created.mergedIds.length
-    ? `Las zonas de nutrientes ${created.mergedIds.join(', ')} se fusionaron en la zona ${created.zone.id} con ${Math.round(created.zone.remaining)} puntos.`
-    : `Apareció la zona de nutrientes ${created.zone.id} con ${Math.round(points)} puntos.`)
+  recordDecomposition(world.nutrients, body, world.day, points)
+}
+
+function logNutrientActivation(world: World, created: ReturnType<typeof advanceNutrientCycle>['activated'][number]) {
+  log(world, 'ambiente', created.split
+    ? `La zona de nutrientes superó 2000 puntos y se dividió en las zonas ${created.zones.map((zone) => zone.id).join(', ')}.`
+    : created.mergedIds.length
+      ? `Las zonas de nutrientes ${created.mergedIds.join(', ')} se fusionaron en la zona ${created.zone.id} con ${Math.round(created.zone.remaining)} puntos.`
+      : `Apareció la zona de nutrientes ${created.zone.id} con ${Math.round(created.zone.remaining)} puntos.`)
 }
 
 function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnType<typeof blobTraits>) {
@@ -1186,8 +1190,9 @@ function advancePrimordial(world: World) {
     else if (patch.element === 'salt') log(world, 'ambiente', 'Desapareció la llanura salina.')
     else if (patch.element === 'vent') log(world, 'ambiente', 'Desaparecieron las surgencias termales.')
   }
-  const { expired } = advanceNutrientCycle(world.nutrients, world.day)
+  const { expired, activated } = advanceNutrientCycle(world.nutrients, world.day, () => random(world))
   for (const zone of expired) log(world, 'ambiente', `Se dispersó la zona de nutrientes ${zone.id}.`)
+  for (const created of activated) logNutrientActivation(world, created)
   const corpses = Object.values(world.corpses).filter((corpse) => {
     if (world.day < corpse.expires || corpse.reservedBy !== undefined) return true
     depositCorpseNutrients(world, world.entities[corpse.id])
@@ -1314,7 +1319,9 @@ export function compactWorld(world: World) {
   const relevantZones = new Set(world.nutrients.zones.map((zone) => zone.id))
   world.interventions = world.interventions.filter((event) => {
     const nutrient = event.text.match(/(?:zona de nutrientes|se fusionaron en la zona) (\d+)/)
-    return !nutrient || relevantZones.has(Number(nutrient[1]))
+    const split = event.text.match(/se dividió en las zonas ([\d, ]+)/)
+    return split ? split[1].split(', ').some((id) => relevantZones.has(Number(id)))
+      : !nutrient || relevantZones.has(Number(nutrient[1]))
   })
 }
 
