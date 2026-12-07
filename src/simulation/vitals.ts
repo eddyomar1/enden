@@ -25,7 +25,11 @@ export function stats(body: VitalBody) {
 }
 
 export function initialVitals(body: VitalBody) {
-  return { health: 100 * stats(body).health, hunger: 0, thirst: 0 }
+  return { health: maxHealth(body), hunger: 0, thirst: 0 }
+}
+
+export function maxHealth(body: VitalBody & { nutrientGrowthCycles?: number }) {
+  return 100 * stats(body).health * 1.0025 ** (body.nutrientGrowthCycles ?? 0)
 }
 
 export function updateVitals(body: VitalBody, nutrition: number, hydration: number, elapsedDays = 1) {
@@ -34,7 +38,7 @@ export function updateVitals(body: VitalBody, nutrition: number, hydration: numb
   body.vitals = {
     hunger: clamp(state.hunger + 0.08 * metabolism * elapsedDays - nutrition, 0, 1),
     thirst: clamp(state.thirst + 0.10 * metabolism * elapsedDays - hydration, 0, 1),
-    health: Math.min(100 * stats(body).health, state.health + (state.health > 0 && nutrition > 0.08 && hydration > 0.1 ? 1 : 0)),
+    health: Math.min(maxHealth(body), state.health + (state.health > 0 && nutrition > 0.08 && hydration > 0.1 ? 1 : 0)),
   }
 }
 

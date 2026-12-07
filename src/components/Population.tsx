@@ -277,8 +277,9 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           {primordial && <details className="corpse-list">
             <summary>Zonas de nutrientes por descomposición ({world.nutrients.zones.length}) · pendientes ({world.nutrients.pending?.length ?? 0})</summary>
             {world.nutrients.zones.length ? <ul className="organism-list">
-              {world.nutrients.zones.map((area) => <li key={area.id}>Zona {area.id}{area.isolated ? ' · dividida, a la deriva' : ''} · {Math.round(area.remaining)} de {Math.round(area.initial)} puntos
-                {' · '}{nutrientZoneRadius(area, world.day).toFixed(1).replace('.', ',')} km de radio</li>)}
+              {world.nutrients.zones.map((area) => <li key={area.id}>Zona {area.id}{area.isolated ? ' · dividida' : ''} · {Math.round(area.remaining)} de {Math.round(area.initial)} puntos
+                {' · '}{nutrientZoneRadius(area, world.day).toFixed(1).replace('.', ',')} km de radio
+                {' · '}{Math.round(area.driftKmPerDay ?? 0)} km/día</li>)}
             </ul> : <p className="small-empty">No hay zonas activas.</p>}
           </details>}
           {primordial && <details className="corpse-list">

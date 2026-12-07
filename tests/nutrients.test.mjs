@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { blobTraits } from '../.test-build/blob.js'
-import { distanceKm } from '../.test-build/geography.js'
+import { destinationAt, distanceKm } from '../.test-build/geography.js'
 import { advanceNutrientCycle, createNutrientCycle, nutrientZoneRadius, recordDecomposition, spendNutrients } from '../.test-build/nutrients.js'
 import { PRIMORDIAL_RADIUS_KM } from '../.test-build/terrain.js'
 import { advanceWorld, createWorld } from '../.test-build/world.js'
@@ -36,7 +36,8 @@ test('los Blobs consumen una reserva compartida que se contrae y se agota', () =
   const world = createWorld(42061, 'primordial')
   const id = world.active[0]
   const blob = { ...world.entities[id], ...site, born: 4, lastReproduced: 10, energy: 45 }
-  const zone = { ...site, id: 1, initial: 15, remaining: 15, radiusKm: 4, expires: 310 }
+  const zone = { ...site, id: 1, initial: 15, remaining: 15, radiusKm: 4, expires: 310,
+    driftBearing: 0, driftKmPerDay: 0, lastMovedDay: 10 }
   const start = { ...world, day: 10, active: [id], entities: { [id]: blob }, nutrients: { ...world.nutrients, zones: [zone] } }
   const firstMeal = advanceWorld(start, 1)
   const remaining = firstMeal.nutrients.zones[0]
@@ -50,19 +51,34 @@ test('los Blobs consumen una reserva compartida que se contrae y se agota', () =
 test('las zonas en contacto se fusionan al activarse y reciben un 10 % adicional', () => {
   const cycle = createNutrientCycle()
   recordDecomposition(cycle, site, 1, 50)
-  recordDecomposition(cycle, { ...site, x: site.x + 0.01 }, 2, 50)
+  recordDecomposition(cycle, { ...site, x: site.x + 0.01 }, 1, 50)
   assert.equal(advanceNutrientCycle(cycle, 500).activated.length, 0)
-  const first = advanceNutrientCycle(cycle, 501).activated[0].zone
-  spendNutrients(cycle, first.id, 20)
-  const merged = advanceNutrientCycle(cycle, 502).activated[0].zone
+  const activation = advanceNutrientCycle(cycle, 501, () => 0)
+  const first = activation.activated[0].zone
+  const merged = activation.activated[1].zone
   assert.equal(cycle.zones.length, 1)
-  assert.equal(merged.initial, 88)
+  assert(Math.abs(merged.initial - 110) < 1e-9)
   assert(merged.radiusKm > first.radiusKm)
-  recordDecomposition(cycle, { ...site, x: site.x + 100 }, 3, 50)
-  advanceNutrientCycle(cycle, 503)
+  recordDecomposition(cycle, { ...site, x: site.x + 100 }, 2, 50)
+  advanceNutrientCycle(cycle, 502, () => 0)
   assert.equal(cycle.zones.length, 2)
+  assert.equal(advanceNutrientCycle(cycle, 801).expired.length, 1)
   assert.equal(advanceNutrientCycle(cycle, 802).expired.length, 1)
-  assert.equal(advanceNutrientCycle(cycle, 803).expired.length, 1)
+})
+
+test('dos zonas móviles se fusionan al encontrarse durante la deriva', () => {
+  const origin = { x: site.x, y: 270 }
+  const second = destinationAt(origin, Math.PI / 2, 21, PRIMORDIAL_RADIUS_KM)
+  const cycle = { pending: [], nextId: 3, zones: [
+    { ...origin, id: 1, initial: 50, remaining: 50, radiusKm: 1, expires: 300,
+      driftBearing: Math.PI / 2, driftKmPerDay: 10, lastMovedDay: 1 },
+    { ...second, id: 2, initial: 50, remaining: 50, radiusKm: 1, expires: 300,
+      driftBearing: 3 * Math.PI / 2, driftKmPerDay: 10, lastMovedDay: 1 },
+  ] }
+  const result = advanceNutrientCycle(cycle, 2, () => 0)
+  assert.equal(result.activated.length, 1)
+  assert.equal(cycle.zones.length, 1)
+  assert(Math.abs(cycle.zones[0].remaining - 110) < 1e-9)
 })
 
 test('una fusión mayor de 2000 puntos se divide, deriva y no vuelve a fusionarse', () => {
@@ -73,10 +89,11 @@ test('una fusión mayor de 2000 puntos se divide, deriva y no vuelve a fusionars
   assert.equal(activated.activated[1].split, true)
   assert.equal(cycle.zones.length, 2)
   assert(cycle.zones.every((zone) => zone.isolated && zone.remaining === 1100))
-  const before = distanceKm(cycle.zones[0], cycle.zones[1], PRIMORDIAL_RADIUS_KM)
+  const before = { ...cycle.zones[0] }
+  advanceNutrientCycle(cycle, 502)
+  const movement = distanceKm(before, cycle.zones[0], PRIMORDIAL_RADIUS_KM)
+  assert(movement >= 10 - 1e-6 && movement <= 150 + 1e-6)
   advanceNutrientCycle(cycle, 511)
-  const after = distanceKm(cycle.zones[0], cycle.zones[1], PRIMORDIAL_RADIUS_KM)
-  assert(after > before + 0.7 && after < before + 0.9)
   recordDecomposition(cycle, cycle.zones[0], 11, 50)
   advanceNutrientCycle(cycle, 511)
   assert.equal(cycle.zones.length, 3)

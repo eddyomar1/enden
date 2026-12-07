@@ -1,4 +1,4 @@
-import { detects, inheritVitals, initialVitals, injure, reactionFactor, senses, stats, updateVitals } from './vitals.ts'
+import { detects, inheritVitals, initialVitals, injure, maxHealth, reactionFactor, senses, stats, updateVitals } from './vitals.ts'
 import type { VitalBody } from './vitals.ts'
 import { isBasal, isFauna, scenarioSpecies, species, speciesIds } from './species.ts'
 import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, SpeciesId } from './species.ts'
@@ -62,6 +62,7 @@ export type Animal = Organism & {
   lineage: string | null
   physiology?: Physiology
   nutrientDays?: number
+  nutrientZoneId?: number
   nutrientGrowthCycles?: number
   lastEncounter?: BlobEncounter
   territoryCenter?: Point
@@ -249,7 +250,9 @@ function gamete(world: World, parent: Animal) {
   const crossover = random(world) < 0.45 ? Math.floor(between(world, 1, length)) : length
   const chromosome = parent.genome[origin].map((allele, index) =>
     index < crossover ? allele : parent.genome[1 - origin][index])
-  const rate = parent.species === 'blob' ? Math.min(1, world.mutationRate * sexualBlobMutationMultiplier) : world.mutationRate
+  const rate = parent.species === 'blob'
+    ? Math.min(1, world.mutationRate * sexualBlobMutationMultiplier * blobTraits(parent as BlobAnimal).mutationFactor)
+    : world.mutationRate
   return mutateChromosome(world, chromosome, parent.species, rate)
 }
 
@@ -265,20 +268,23 @@ export function inheritFromPair(world: World, mother: Animal, father: Animal): B
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
     parents: [mother.id, father.id],
-    vitalGenes: inheritVitals(mother, father, world.mutationRate, () => vitalRoll(world)),
+    vitalGenes: inheritVitals(mother, father, Math.min(1, world.mutationRate
+      * (isBlob(mother) ? blobTraits(mother).mutationFactor : 1)
+      * (isBlob(father) ? blobTraits(father).mutationFactor : 1)), () => vitalRoll(world)),
     generation: Math.max(mother.generation, father.generation) + 1,
     ...inheritBlobBody(world, mother, father),
   }
 }
 
 export function inheritFromSingle(world: World, parent: Entity): Birth {
-  const [firstStrand, firstMutations] = mutateChromosome(world, parent.genome[0], parent.species)
-  const [secondStrand, secondMutations] = mutateChromosome(world, parent.genome[1], parent.species)
+  const rate = Math.min(1, world.mutationRate * (isBlob(parent) ? blobTraits(parent).mutationFactor : 1))
+  const [firstStrand, firstMutations] = mutateChromosome(world, parent.genome[0], parent.species, rate)
+  const [secondStrand, secondMutations] = mutateChromosome(world, parent.genome[1], parent.species, rate)
   return {
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
     parents: [parent.id],
-    vitalGenes: inheritVitals(parent, undefined, world.mutationRate, () => vitalRoll(world)),
+    vitalGenes: inheritVitals(parent, undefined, rate, () => vitalRoll(world)),
     generation: parent.generation + 1,
     ...inheritBlobBody(world, parent),
   }
@@ -292,7 +298,8 @@ function inheritBlobBody(world: World, parent: Entity, father?: Animal): Pick<Bi
   }
   const maternal = parent.body ?? ancestralBlobBody
   const body = father ? crossBlobBodies(maternal, father.body ?? ancestralBlobBody, draw) : maternal
-  const chance = Math.min(0.7, world.mutationRate * 0.6 * (father ? sexualBlobMutationMultiplier : 1))
+  const chance = Math.min(1, world.mutationRate * 0.6 * (father ? sexualBlobMutationMultiplier : 1)
+    * blobTraits(parent).mutationFactor * (father && isBlob(father) ? blobTraits(father).mutationFactor : 1))
   if (!world.bodyMutationEnabled || chance === 0 || draw() >= chance) return { body, bodyPerformance: blobBodyPerformance(body) }
   const mutated = mutateBlobBody(body, draw, () => 'estructura-' + world.nextBodyPart++)
   return { body: mutated.body, bodyChange: mutated.change, bodyPerformance: blobBodyPerformance(mutated.body) }
@@ -1075,12 +1082,13 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const exposures = new Map<ElementId, number>()
   let intake = 0
   let source: number | undefined
-  let insideNutrientZone = false
+  let insideNutrientZone: number | undefined
   for (const entry of patches) {
     const patch = currentPatch(entry)
     if (!patch || patch.strength <= 0 || latitudeSeparationKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm
       || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
-    if (patch.nutrientId !== undefined) insideNutrientZone = true
+    if (patch.nutrientId !== undefined && (insideNutrientZone === undefined || patch.nutrientId === blob.nutrientZoneId))
+      insideNutrientZone = patch.nutrientId
     exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, patch.strength))
     const available = rationFrom(patch)
     if (available > intake) {
@@ -1088,13 +1096,17 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
       source = patch.nutrientId
     }
   }
-  blob.nutrientDays = insideNutrientZone ? (blob.nutrientDays ?? 0) + 1 : 0
-  if (insideNutrientZone && blob.nutrientDays % 15 === 0) {
+  blob.nutrientDays = insideNutrientZone !== undefined
+    ? (insideNutrientZone === blob.nutrientZoneId ? blob.nutrientDays ?? 0 : 0) + 1 : 0
+  blob.nutrientZoneId = insideNutrientZone
+  if (insideNutrientZone !== undefined && blob.nutrientDays % 15 === 0) {
+    const previousHealth = maxHealth(blob)
     blob.nutrientGrowthCycles = (blob.nutrientGrowthCycles ?? 0) + 1
     const grown = blobTraits(blob)
     blob.energy += grown.capacity - traits.capacity
+    if (blob.vitals) blob.vitals = { ...blob.vitals, health: blob.vitals.health + maxHealth(blob) - previousHealth }
     traits = grown
-    log(world, 'ambiente', `${entityLabel(blob)} aumentó su volumen corporal un 0,25 % tras 15 días en una zona de nutrientes.`, undefined, blob.id)
+    log(world, 'ambiente', `${entityLabel(blob)} aumentó su masa corporal un 0,25 % tras 15 días en la misma zona de nutrientes.`, undefined, blob.id)
   }
   for (const [element, strength] of exposures) blobContact(blob, element, world.day, strength)
   const absorption = 0.78 + gene(blob, 2) * 0.52
@@ -1262,7 +1274,9 @@ function advancePrimordial(world: World) {
       recordEncounter(b, a, world.day, interaction, attackFromA, attackFromB)
       if (interaction.loser !== null) {
         const loser = interaction.loser === a.id ? a : b
-        log(world, 'interacción', `${entityLabel(loser)} recibió ${clashDamage} de daño en un encuentro entre Blobs.`, undefined, loser.id)
+        const winner = loser === a ? b : a
+        const damage = clashDamage / blobTraits(winner).nutrientVolume
+        log(world, 'interacción', `${entityLabel(loser)} recibió ${Math.round(damage * 100) / 100} de daño en un encuentro entre Blobs.`, undefined, loser.id)
       }
       if (a.energy <= 0) break
     }
@@ -1286,7 +1300,7 @@ function blobAttack(world: World, attacker: BlobAnimal, target: BlobAnimal) {
 }
 
 function recordEncounter(blob: BlobAnimal, other: BlobAnimal, day: number, interaction: ReturnType<typeof blobClash>, attackReceived: number, attackDealt: number) {
-  const damage = (interaction.loser === blob.id ? clashDamage : 0) + attackReceived
+  const damage = (interaction.loser === blob.id ? clashDamage / blobTraits(other).nutrientVolume : 0) + attackReceived
   blob.energy -= damage
   injure(blob, damage)
   const previous = blob.lastEncounter

@@ -157,12 +157,13 @@ test('la puesta sexual tiene entre una y diez larvas a cien kilómetros o más d
   assert(Object.values(fallback.entities).some((entity) => entity.parents?.includes(layingAdult.id)))
 })
 
-test('el biofilm de cada banco desaparece cien días después del anterior', () => {
+test('las tres fuentes iniciales desaparecen en los días 100, 200 y 300', () => {
   const banks = primordialPatches.filter((patch) => patch.element === 'biofilm' && !patch.refuge)
-  assert.deepEqual(banks.map((patch) => patch.endDay), [200, 300, 400, 500, 600, 700, 800])
+  assert.equal(primordialPatches.length, 3)
+  assert.deepEqual(banks.map((patch) => patch.endDay), [200, 300])
   const refuges = primordialPatches.filter((patch) => patch.refuge)
-  assert.equal(refuges.length, 2)
-  assert(primordialPatches.every((patch) => patchStrength(patch, 1150) === 0))
+  assert.equal(refuges.length, 0)
+  assert(primordialPatches.every((patch) => patchStrength(patch, 300) === 0))
   for (const bank of banks) {
     assert.equal(patchStrength(bank, bank.endDay - 100), 1)
     assert(patchRadiusKm(bank, bank.endDay - 1) < patchRadiusKm(bank, bank.endDay - 50))

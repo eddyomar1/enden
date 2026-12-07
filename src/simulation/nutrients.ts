@@ -7,11 +7,12 @@ export const nutrientLifetime = 300
 export const nutrientFadeDays = 100
 export const nutrientMergeBonus = 0.10
 export const nutrientZoneMaxPoints = 2000
-export const nutrientDriftKmPerDay = 0.04
+export const nutrientMinDriftKmPerDay = 10
+export const nutrientMaxDriftKmPerDay = 150
 export const nutrientDelayDays = 500
 
 export type NutrientZone = Point & { id: number; initial: number; remaining: number; expires: number; radiusKm: number;
-  isolated?: boolean; driftBearing?: number; lastMovedDay?: number }
+  isolated?: boolean; driftBearing?: number; driftKmPerDay?: number; lastMovedDay?: number }
 export type PendingNutrients = Point & { points: number; opens: number }
 export type NutrientCycle = {
   zones: readonly NutrientZone[]
@@ -36,7 +37,9 @@ function splitOverflow(cycle: NutrientCycle, zone: NutrientZone, day: number, ra
   return [angle, angle + Math.PI].flatMap((bearing) => splitOverflow(cycle, {
     ...zone, ...destinationAt(zone, bearing, offset, PRIMORDIAL_RADIUS_KM),
     id: cycle.nextId++, initial: half, remaining: half, radiusKm,
-    isolated: true, driftBearing: bearing, lastMovedDay: day,
+    isolated: true, driftBearing: bearing,
+    driftKmPerDay: nutrientMinDriftKmPerDay + randomAngle() * (nutrientMaxDriftKmPerDay - nutrientMinDriftKmPerDay),
+    lastMovedDay: day,
   }, day, randomAngle))
 }
 
@@ -47,8 +50,9 @@ export function recordDecomposition(cycle: NutrientCycle, point: Point, day: num
   return pending
 }
 
-function activateDeposit(cycle: NutrientCycle, point: Point, day: number, points: number, randomAngle: () => number) {
-  let zone: NutrientZone = {
+function activateDeposit(cycle: NutrientCycle, point: Point, day: number, points: number,
+  randomAngle: () => number, existing?: NutrientZone) {
+  let zone: NutrientZone = existing ?? {
     x: point.x, y: point.y, id: cycle.nextId++, initial: points, remaining: points,
     expires: day + nutrientLifetime, radiusKm: zoneRadius(points),
   }
@@ -76,6 +80,12 @@ function activateDeposit(cycle: NutrientCycle, point: Point, day: number, points
     index = 0
   }
   const createdZones = splitOverflow(cycle, zone, day, randomAngle)
+  for (const created of createdZones) {
+    if (created.driftBearing === undefined) created.driftBearing = randomAngle() * Math.PI * 2
+    if (created.driftKmPerDay === undefined) created.driftKmPerDay = nutrientMinDriftKmPerDay
+      + randomAngle() * (nutrientMaxDriftKmPerDay - nutrientMinDriftKmPerDay)
+    created.lastMovedDay = day
+  }
   cycle.zones = [...zones, ...createdZones]
   return { zone: createdZones[0], zones: createdZones, split: createdZones.length > 1,
     mergedIds: [...new Set(mergedIds)] }
@@ -85,14 +95,25 @@ export function advanceNutrientCycle(cycle: NutrientCycle, day: number, randomAn
   const expired = cycle.zones.filter(({ expires }) => day >= expires)
   cycle.zones = cycle.zones.filter(({ expires }) => day < expires)
     .flatMap((zone) => splitOverflow(cycle, zone, day, randomAngle)).map((zone) => {
-    if (!zone.isolated || zone.driftBearing === undefined) return zone
+    if (zone.driftBearing === undefined) return { ...zone, driftBearing: randomAngle() * Math.PI * 2,
+      driftKmPerDay: nutrientMinDriftKmPerDay + randomAngle() * (nutrientMaxDriftKmPerDay - nutrientMinDriftKmPerDay), lastMovedDay: day }
     const elapsed = Math.max(0, day - (zone.lastMovedDay ?? day))
     return elapsed ? { ...zone, ...destinationAt(zone, zone.driftBearing,
-      elapsed * nutrientDriftKmPerDay, PRIMORDIAL_RADIUS_KM), lastMovedDay: day } : zone
+      elapsed * (zone.driftKmPerDay ?? nutrientMinDriftKmPerDay), PRIMORDIAL_RADIUS_KM), lastMovedDay: day } : zone
   })
+  const activated: ReturnType<typeof activateDeposit>[] = []
+  while (true) {
+    const first = cycle.zones.findIndex((zone, index) => !zone.isolated && cycle.zones.some((other, otherIndex) =>
+      otherIndex > index && !other.isolated && distanceKm(zone, other, PRIMORDIAL_RADIUS_KM)
+        <= nutrientZoneRadius(zone, day) + nutrientZoneRadius(other, day)))
+    if (first < 0) break
+    const existing = cycle.zones[first]
+    cycle.zones = cycle.zones.filter((_, index) => index !== first)
+    activated.push(activateDeposit(cycle, existing, day, existing.remaining, randomAngle, existing))
+  }
   const due = (cycle.pending ?? []).filter(({ opens }) => opens <= day)
   cycle.pending = (cycle.pending ?? []).filter(({ opens }) => opens > day)
-  const activated = due.map((deposit) => activateDeposit(cycle, deposit, day, deposit.points, randomAngle))
+  for (const deposit of due) activated.push(activateDeposit(cycle, deposit, day, deposit.points, randomAngle))
   return { expired, activated }
 }
 

@@ -1,4 +1,4 @@
-import { initialVitals, senses, stats } from '../simulation/vitals.ts'
+import { initialVitals, maxHealth, senses, stats } from '../simulation/vitals.ts'
 import { ArrowDownRight, Bone, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, GitFork, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -57,7 +57,7 @@ function VitalProfile({ world, entity }: { world: World; entity: Entity }) {
   const sensory = senses(entity, isBite(entity) ? 6 : isBlob(entity) ? 4.5 : 2)
   const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
   const rows = [
-    ['Físicos', 'Salud máxima', `${number.format(inherited.health * 100)} PV`, true],
+    ['Físicos', 'Salud máxima', `${number.format(maxHealth(entity))} PV`, true],
     ['', 'Velocidad máxima de referencia', `${number.format(speed)} km/h`, true],
     ['', 'Reserva máxima de energía', `${number.format(capacity)} puntos`, true],
     ['', 'Escala corporal', `×${number.format(inherited.size)}`, true],
@@ -74,7 +74,8 @@ function VitalProfile({ world, entity }: { world: World; entity: Entity }) {
     ['', 'Metabolismo', `×${number.format(inherited.metabolism)}`, true],
     ...(isBlob(entity) ? [
       ['', 'Intuición', `${number.format(3 + 9 * inherited.intuition * inherited.vision)} km de detección de Bites`, true] as const,
-      ['', 'Crecimiento por nutrientes', `${number.format((blobTraits(entity).nutrientVolume - 1) * 100)} % de volumen · ${(entity.nutrientDays ?? 0) % 15}/15 días del siguiente ciclo`, false] as const,
+      ['', 'Crecimiento por nutrientes', `${number.format((blobTraits(entity).nutrientVolume - 1) * 100)} % de masa · ${(entity.nutrientDays ?? 0) % 15}/15 días en zona ${entity.nutrientZoneId ?? '—'}`, false] as const,
+      ['', 'Impulso de mutación', `×${number.format(blobTraits(entity).mutationFactor)}`, false] as const,
     ] : []),
   ] as const
   return <details className="vital-profile">
