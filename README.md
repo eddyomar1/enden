@@ -152,3 +152,9 @@ La licencia del proyecto se definirá antes de su publicación.
 En **Rasgos → Características y herencia** se pueden consultar la salud, la velocidad, las reservas, los sentidos, el metabolismo y la conducta. Los multiplicadores se transmiten mediante la reproducción sexual o asexual y pueden mutar. El hambre, la sed, la salud actual y la energía se inicializan al nacer, y la edad se calcula desde el nacimiento. El simulador usa el tiempo de reacción para ponderar las decisiones dentro de un día simulado. En la flora, los sentidos representan respuestas del crecimiento y de la defensa, y la biomasa representa la reserva disponible.
 
 La **intuición** de cada Blob es heredable y puede mutar. Aumenta la distancia a la que detecta Bites adultos. Cuando percibe uno, busca alimento cercano que quede más lejos de ese Bite y, si no encuentra un lugar seguro, nada en dirección contraria.
+
+### Aplicación de escritorio
+
+Instala dependencias con `npm install` y ejecuta `npm run desktop`. El comando descarga el ejecutable de Electron la primera vez y requiere conexión a Internet. Electron abre la misma simulación en una ventana local. En escritorio, la partida y su historial se guardan automáticamente en la carpeta de datos de Enden y se restauran al abrir de nuevo. `npm run dev` sigue disponible para trabajar desde el navegador.
+
+Las series de población se conservan. Cuando una ficha individual lleva más de 500 días muerta, la simulación elimina su detalle y conserva, por cada bloque de 500 días y especie, el ejemplar hembra y el macho más antiguos. En las plantas conserva el ejemplar asexual más antiguo. Las zonas de nutrientes se eliminan al agotarse o dispersarse, junto con sus anotaciones temporales. El globo reconstruye sus recursos cuando se restaura el contexto gráfico.

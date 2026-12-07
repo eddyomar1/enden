@@ -393,9 +393,9 @@ function Genotype({ world, entity, onSelect, onEdit }: {
           ) : <button className="text-button allele-edit-toggle" type="button" onClick={() => setEditing(locus)}><Pencil size={12} />Editar alelo</button>)}
         </details>
       ))}
-      {entity.parents && (
+      {entity.parents?.some((id) => world.entities[id]) && (
         <div className="gene-parents">
-          {entity.parents.map((id, index) => (
+          {entity.parents.filter((id) => world.entities[id]).map((id, index) => (
             <button key={id} className="quiet-button" onClick={() => onSelect(id)}>
               {entity.parents?.length === 1 ? 'A y B' : index === 0 ? 'A' : 'B'} de {entityLabel(world.entities[id])}<ChevronRight size={13} />
             </button>
@@ -411,7 +411,7 @@ function Genealogy({ world, entity, onSelect }: { world: World; entity: Entity; 
     () => Object.values(world.entities).filter((candidate) => candidate.parents?.includes(entity.id)),
     [world.entities, entity.id],
   )
-  const parents = entity.parents?.map((id) => world.entities[id]) ?? []
+  const parents = entity.parents?.flatMap((id) => world.entities[id] ? [world.entities[id]] : []) ?? []
   return (
     <div className="genealogy">
       <div className="subheading">{entity.kind === 'flora' ? 'Planta de origen' : parents.length === 1 ? 'Progenitor' : 'Progenitores'}</div>

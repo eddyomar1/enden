@@ -392,13 +392,13 @@ test('el archipiélago ecuatorial suma cerca de 100 km² de tierra y tiene canal
   }
 })
 
-test('La Sopa arranca con 500 Blobs en las zonas de alimento y 300 Bits en las costas', () => {
+test('La Sopa arranca con 500 a 1500 Blobs y 300 Bits en las costas', () => {
   const { world } = createLab()
   assert.equal(world.scenario, 'primordial')
   assert.equal(PRIMORDIAL_AREA_KM2, 30_000)
   assert(Math.abs(4 * Math.PI * PRIMORDIAL_RADIUS_KM ** 2 - PRIMORDIAL_AREA_KM2) < 1e-9)
   const founders = world.active.map((id) => world.entities[id]).filter((entity) => entity.species === 'blob')
-  assert.equal(founders.length, 500)
+  assert(founders.length >= 500 && founders.length <= 1500)
   for (const blob of founders) {
     assert.equal(blob.physiology.tolerances.soup.value, 100)
     assert.equal(blob.physiology.tolerances.biofilm.value, 70)
@@ -407,7 +407,7 @@ test('La Sopa arranca con 500 Blobs en las zonas de alimento y 300 Bits en las c
   assert.equal(bites.length, 300)
   assert(bites.every((bite) => bite.bite.stage === 'larva' && primordialTerrainHeight(bite.x, bite.y) <= SHORELINE))
   const groups = ['female', 'male']
-  assert.deepEqual(groups.map((sex) => founders.filter((blob) => blob.sex === sex).length), [250, 250])
+  assert(Math.abs(groups.map((sex) => founders.filter((blob) => blob.sex === sex).length).reduce((a, b) => a - b)) <= 1)
   assert.deepEqual(groups.map((sex) => bites.filter((bite) => bite.sex === sex).length), [150, 150])
   const coastalCounts = primordialIslands.map((island) => bites.filter((bite) =>
     distanceKm(bite, island, PRIMORDIAL_RADIUS_KM) < 24).length)

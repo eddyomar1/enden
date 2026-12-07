@@ -14,6 +14,7 @@ export type Action =
   | { type: 'fork' }
   | { type: 'discard' }
   | { type: 'reset'; seed: number; scenario: Scenario }
+  | { type: 'restore'; lab: Lab }
 
 export function reduce(lab: Lab, action: Action): Lab {
   const world = lab.world
@@ -42,6 +43,8 @@ export function reduce(lab: Lab, action: Action): Lab {
       return lab.reference ? lab : { ...lab, reference: world, forkDay: world.day }
     case 'discard':
       return { ...lab, reference: null, forkDay: null }
+    case 'restore':
+      return action.lab
     case 'reset':
       return { world: createWorld(action.seed, action.scenario), reference: null, forkDay: null, release: null }
   }
@@ -56,6 +59,7 @@ export type LabUpdate = {
   entities: Entity[]
   history: Sample[]
   oldest: number
+  removed: number[]
   replace: boolean
   reference: { history: Sample[] } | null
   forkDay: number | null
@@ -68,7 +72,7 @@ export function updateFrom(lab: Lab, previous?: Lab): LabUpdate {
   return {
     world, entities: Object.values(entities).filter((entity) => previous?.world.entities[entity.id] !== entity),
     history: history.filter((sample) => sample.day >= previousDay),
-    oldest: history[0].day, replace: !previous,
+    oldest: history[0].day, removed: previous ? Object.keys(previous.world.entities).map(Number).filter((id) => !entities[id]) : [], replace: !previous,
     reference: lab.reference ? { history: lab.reference.history.slice(-1) } : null,
     forkDay: lab.forkDay, release: lab.release,
   }
@@ -76,8 +80,9 @@ export function updateFrom(lab: Lab, previous?: Lab): LabUpdate {
 
 export function applyUpdate(update: LabUpdate, previous: World | undefined): World {
   const entities = update.replace ? {} : { ...previous?.entities }
+  for (const id of update.removed ?? []) delete entities[id]
   for (const entity of update.entities) entities[entity.id] = entity
-  const firstIncoming = update.history[0].day
+  const firstIncoming = update.history[0]?.day ?? Infinity
   const retained = update.replace ? [] : (previous?.history ?? [])
     .filter((sample) => sample.day >= update.oldest && sample.day < firstIncoming)
   return { ...update.world, entities, history: [...retained, ...update.history] }

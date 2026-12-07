@@ -140,7 +140,7 @@ function EvolvedPopulations({ world, inspect }: Pick<Props, 'world' | 'inspect'>
                   <strong>{lineageName(group)} · {counts[group.id] ?? 0} vivos</strong>
                   <small>{parent ? `Se separó de ${lineageName(parent)} el día ${group.day}` : 'Población ancestral'}</small>
                 </div>
-                {representative !== null && (
+                {representative !== null && world.entities[representative] && (
                   <button className="quiet-button" onClick={() => inspect(representative)} aria-label={`Inspeccionar ${lineageName(group)}`}>
                     {entityLabel(world.entities[representative])}<ArrowUpRight size={13} />
                   </button>

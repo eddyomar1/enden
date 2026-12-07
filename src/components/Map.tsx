@@ -48,7 +48,7 @@ type Props = {
 }
 
 type Marker = Point & { id?: number; position: Point; radius: number }
-type Motion = { from: Point; to: Point; length: number; heading: number; kilometers: number }
+type Motion = { from: Point; to: Point; heading: number; kilometers: number }
 
 export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, onAutoRotate, onCamera }: Props) {
   const primordial = world.scenario === 'primordial'
@@ -86,6 +86,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
     const ctx = hud.getContext('2d')
     if (!ctx) return
     let globe: ReturnType<typeof createGlobe>
+    let contextUnavailable = false
     try {
       globe = createGlobe(scene)
     } catch (problem) {
@@ -94,9 +95,22 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
     }
     function contextLost(event: Event) {
       event.preventDefault()
-      setError('Se perdió el contexto gráfico. Recarga la pestaña para volver al globo.')
+      contextUnavailable = true
+      setError('Restaurando el globo…')
+    }
+    function contextRestored() {
+      try {
+        globe = createGlobe(scene!)
+        contextUnavailable = false
+        previousLayer = undefined
+        setError('')
+        schedule()
+      } catch (problem) {
+        setError(problem instanceof Error ? problem.message : 'No se pudo recuperar el globo')
+      }
     }
     scene.addEventListener('webglcontextlost', contextLost)
+    scene.addEventListener('webglcontextrestored', contextRestored)
     const texture = document.createElement('canvas')
     texture.width = WORLD_WIDTH
     texture.height = WORLD_HEIGHT
@@ -115,7 +129,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
     function draw(now: number) {
       frame = 0
       const data = state.current
-      if (!ctx || width === 0 || height === 0) return
+      if (!ctx || contextUnavailable || width === 0 || height === 0) return
       const previousDay = previousWorld?.day ?? -1
       const primordialChanged = primordial && (polarIceExtent(previousDay) !== polarIceExtent(data.world.day)
         || primordialPatches.some((patch) =>
@@ -135,7 +149,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
           const entity = data.world.entities[id]
           const from = positions.current.get(id) ?? entity
           moves.set(id, {
-            from, to: entity, length: individualSize(data.world, entity).lengthM,
+            from, to: entity,
             heading: bearingTo(from, entity), kilometers: distanceKm(from, entity, radius),
           })
         }
@@ -213,11 +227,12 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
         ctx.stroke()
         nextMarkers.push({ ...screen, id, position: body, radius: Math.max(8, span) })
       }
-      for (const [id, { from, to, length, heading, kilometers }] of visible.current) {
+      for (const [id, { from, to, heading, kilometers }] of visible.current) {
         const point = progress === 1 || kilometers === 0 ? to : destinationAt(from, heading, kilometers * progress, radius)
         nextPositions.set(id, point)
         const entity = data.world.entities[id]
         if (data.habitat !== 'all' && data.habitat !== species[entity.species].habitat) continue
+        if (!project(view, point) && id !== data.selected) continue
         if (!data.actualSize && currentCamera.current.scale < clusterZoom && id !== data.selected) {
           const col = Math.floor(point.x / cellWidth)
           const row = Math.floor(point.y / cellHeight)
@@ -231,6 +246,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
         }
         const screen = project(view, point)
         if (!screen) continue
+        const length = individualSize(data.world, entity).lengthM
         const size = data.actualSize ? length * screen.pxPerMeter : clamp(5 + Math.log2(length * 5), 3, 10)
         if (size < 0.75 && id !== data.selected) continue
         const markerRadius = size / 2
@@ -323,6 +339,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
       cancelAnimationFrame(frame)
       resize.disconnect()
       scene.removeEventListener('webglcontextlost', contextLost)
+      scene.removeEventListener('webglcontextrestored', contextRestored)
       globe.dispose()
     }
   }, [primordial, radius])

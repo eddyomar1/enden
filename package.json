@@ -10,7 +10,10 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsc -p tests/tsconfig.json && node --test --experimental-test-isolation=none tests/*.test.mjs"
+    "test": "tsc -p tests/tsconfig.json && node --test --experimental-test-isolation=none tests/*.test.mjs",
+    "desktop": "npm run build && npm run desktop:install && electron .",
+    "desktop:dev": "electron .",
+    "desktop:install": "node node_modules/electron/install.js"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "5.3.0",
@@ -22,7 +25,9 @@
   "devDependencies": {
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.5",
+    "electron": "^45.6.1",
     "typescript": "6.0.3",
     "vite": "8.2.2"
-  }
+  },
+  "main": "electron/main.cjs"
 }

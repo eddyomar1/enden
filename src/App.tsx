@@ -82,14 +82,38 @@ export default function App() {
   }
 
   useEffect(() => {
+    let cancelled = false
     const engine = new Worker(new URL('./simulation/lab.worker.ts', import.meta.url), { type: 'module' })
     worker.current = engine
-    engine.onmessage = ({ data }: MessageEvent<LabUpdate>) => {
+    let lastSaveAt = 0
+    let saveTimer: number | undefined
+    let loaded = !window.endenDesktop
+    engine.onmessage = ({ data }: MessageEvent<LabUpdate | { type: 'snapshot'; lab: import('./simulation/lab.ts').Lab }>) => {
+      if ('lab' in data) {
+        void window.endenDesktop?.save(data.lab)
+        return
+      }
       pending.current = Math.max(0, pending.current - 1)
       setLab((previous) => ({ ...data, world: applyUpdate(data, previous?.world) }))
+      if (window.endenDesktop && loaded) {
+        if (saveTimer !== undefined) window.clearTimeout(saveTimer)
+        const remaining = Math.max(0, 5000 - (Date.now() - lastSaveAt))
+        saveTimer = window.setTimeout(() => {
+          lastSaveAt = Date.now()
+          engine.postMessage({ type: 'snapshot' })
+        }, remaining)
+      }
+    }
+    if (window.endenDesktop) {
+      void window.endenDesktop.load().then((saved) => {
+        if (saved && !cancelled) {
+          pending.current++
+          engine.postMessage({ type: 'restore', lab: saved })
+        }
+      }).catch(() => {}).finally(() => { loaded = true })
     }
     engine.onerror = () => { setRunning(false); setLoadError(true) }
-    return () => { engine.terminate(); worker.current = null; pending.current = 0 }
+    return () => { cancelled = true; if (saveTimer !== undefined) window.clearTimeout(saveTimer); engine.terminate(); worker.current = null; pending.current = 0 }
   }, [])
 
   useEffect(() => {
@@ -112,6 +136,14 @@ export default function App() {
   }, [dialog])
 
   const target = selected === null ? undefined : lab?.world.entities[selected]
+  useEffect(() => {
+    if (selected !== null && lab && !target) {
+      setSelected(null)
+      setInspectorOpen(false)
+      setFollowing(false)
+      setLineageRoot(null)
+    }
+  }, [selected, lab, target])
   useEffect(() => {
     if (!following || !target || target.died !== null) return
     setCamera((previous) => ({ ...previous, center: { x: target.x, y: target.y } }))

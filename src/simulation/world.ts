@@ -131,7 +131,6 @@ function habitatCapacity(world: World, habitat: Habitat, kind: Entity['kind']) {
     ? landFaunaLimit('bruma') + landFaunaLimit('junco') + landFaunaLimit('nacre')
     : capacity[habitat][kind]
 }
-const HISTORY_DAYS = 360
 const EVENT_LIMIT = 220
 const facilitationDays: Record<Habitat, number> = { land: 10, sea: 14 }
 const facilitatedFertilityMultiplier = 2
@@ -414,7 +413,6 @@ function recordSample(world: World) {
   }
   if (world.history.at(-1)?.day === world.day) world.history.pop()
   world.history.push({ day: world.day, all, zones: byZone, lineages })
-  if (world.history.length > HISTORY_DAYS) world.history.shift()
 }
 
 function colonyPosition(world: World, zone: 'valley' | 'island' | 'nacre', index: number) {
@@ -1214,10 +1212,21 @@ function advancePrimordial(world: World) {
     if (damage > 0 && (blob.energy <= 0 || blob.vitals?.health === 0)) die(world, blob, 'exposición al frío')
     else swimBlob(world, blob, corpses, aquaticPrey, guardedBodies, patches, nutrientLookup, hasNutrients, adultBites)
   }
+  const latitudeBands = new Map<number, number[]>()
+  const bandHeight = 0.22 * WORLD_HEIGHT / (2 * PRIMORDIAL_RADIUS_KM)
+  for (let index = 0; index < blobs.length; index++) {
+    const band = Math.floor(blobs[index].y / bandHeight)
+    const members = latitudeBands.get(band) ?? []
+    members.push(index)
+    latitudeBands.set(band, members)
+  }
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]
     if (a.energy <= 0) continue
-    for (let second = first + 1; second < blobs.length; second++) {
+    const band = Math.floor(a.y / bandHeight)
+    const neighbors = [band - 1, band, band + 1].flatMap((key) => latitudeBands.get(key) ?? [])
+      .filter((index) => index > first).sort((left, right) => left - right)
+    for (const second of neighbors) {
       const b = blobs[second]
       if (b.energy <= 0 || latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
       const interaction = blobClash(a, b)
@@ -1261,11 +1270,40 @@ function recordEncounter(blob: BlobAnimal, other: BlobAnimal, day: number, inter
   blob.lastEncounter = { other: other.id, day, compatibility: interaction.compatibility, damage, attackReceived, attackDealt }
 }
 
+const eraDays = 500
+
+export function compactWorld(world: World) {
+  const cutoff = world.day - eraDays
+  if (cutoff < 0 || world.day % 20 !== 0) return
+  const anchors = new Map<string, Entity>()
+  for (const entity of Object.values(world.entities)) {
+    if (entity.died === null || entity.died > cutoff) continue
+    const era = Math.floor(entity.born / eraDays)
+    const key = `${era}:${entity.species}:${entity.kind === 'flora' ? 'asexual' : entity.sex}`
+    const oldest = anchors.get(key)
+    if (!oldest || entity.born < oldest.born || (entity.born === oldest.born && entity.id < oldest.id)) {
+      anchors.set(key, entity)
+    }
+  }
+  const keep = new Set([...world.active, ...Object.keys(world.corpses).map(Number),
+    ...Object.values(world.lineages).flatMap((lineage) => lineage.specimen === null ? [] : [lineage.specimen]),
+    ...[...anchors.values()].map((entity) => entity.id)])
+  for (const entity of Object.values(world.entities)) {
+    if (entity.died !== null && entity.died <= cutoff && !keep.has(entity.id)) delete world.entities[entity.id]
+  }
+  const relevantZones = new Set([...world.nutrients.zones, ...world.nutrients.pending].map((zone) => zone.id))
+  world.interventions = world.interventions.filter((event) => {
+    const nutrient = event.text.match(/zona de nutrientes (\d+)/)
+    return !nutrient || relevantZones.has(Number(nutrient[1]))
+  })
+}
+
 function advanceDay(world: World) {
   world.day++
   if (world.scenario === 'primordial') {
     advancePrimordial(world)
     recordSample(world)
+    compactWorld(world)
     return
   }
   const conditions = fromZones((zone) => conditionAt(world, zone))
@@ -1303,6 +1341,7 @@ function advanceDay(world: World) {
     }))
   }
   recordSample(world)
+  compactWorld(world)
 }
 
 export function advanceWorld(world: World, days: number): World {
