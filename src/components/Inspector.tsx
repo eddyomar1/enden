@@ -1,3 +1,4 @@
+import { initialVitals, senses, stats } from '../simulation/vitals.ts'
 import { ArrowDownRight, Bone, ChevronLeft, ChevronRight, Crosshair, Dna, Focus, GitFork, Pencil, Sprout, LocateFixed, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -43,6 +44,43 @@ function Meter({ label, value, color, reading }: { label: string; value: number;
       <div className="meter-track"><i style={{ width: percent(value), backgroundColor: color }} /></div>
     </div>
   )
+}
+
+function VitalProfile({ world, entity }: { world: World; entity: Entity }) {
+  const inherited = stats(entity)
+  const state = entity.vitals ?? initialVitals(entity)
+  const age = ageOf(world, entity)
+  const larva = isBite(entity) && entity.bite.stage === 'larva'
+  const stage = larva ? 'Larva' : isBite(entity) || age >= species[entity.species].maturity ? 'Adulto' : 'Juvenil'
+  const speed = entity.kind === 'fauna' ? species[entity.species].movement.kmPerHour * inherited.speed : 0
+  const capacity = isBlob(entity) ? blobTraits(entity).capacity : 100 * inherited.stamina
+  const sensory = senses(entity, isBite(entity) ? 6 : isBlob(entity) ? 4.5 : 2)
+  const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
+  const rows = [
+    ['Físicos', 'Salud máxima', `${number.format(inherited.health * 100)} PV`, true],
+    ['', 'Velocidad máxima de referencia', `${number.format(speed)} km/h`, true],
+    ['', 'Reserva máxima de energía', `${number.format(capacity)} puntos`, true],
+    ['', 'Escala corporal', `×${number.format(inherited.size)}`, true],
+    ['Sentidos', 'Visión de referencia', `${number.format(sensory.vision)} km · ${number.format(sensory.angle)}°`, true],
+    ['', 'Sensibilidad a vibraciones', `${number.format(sensory.hearing)} km`, true],
+    ['', 'Sensibilidad química', `${number.format(sensory.smell)} km`, true],
+    ['Estado', 'Salud actual', `${number.format(entity.died === null ? state.health : 0)} PV`, false],
+    ['', 'Hambre / sed', `${percent(state.hunger)} / ${percent(state.thirst)}`, false],
+    ['', 'Energía actual', entity.kind === 'fauna' ? `${number.format(Math.max(0, entity.energy))} puntos` : `${number.format(entity.biomass * 100)} puntos de biomasa`, false],
+    ['', 'Edad y etapa', `${age} días · ${stage}`, false],
+    ['Conducta', 'Timidez', `×${number.format(inherited.timidity)}`, true],
+    ['', 'Agresividad / defensa', `×${number.format(inherited.aggression)}`, true],
+    ['', 'Retraso de reacción', `${number.format(250 * inherited.reaction)} ms`, true],
+    ['', 'Metabolismo', `×${number.format(inherited.metabolism)}`, true],
+  ] as const
+  return <details className="vital-profile">
+    <summary>Características y herencia</summary>
+    {entity.kind === 'flora' && <p className="field-hint">La flora es inmóvil. Sus rasgos sensoriales representan respuestas a luz, vibraciones y señales químicas. Su reserva actual se expresa como biomasa.</p>}
+    <div className="vital-profile-scroll"><table>
+      <thead><tr><th>Categoría</th><th>Característica</th><th>Valor</th><th>Heredable</th></tr></thead>
+      <tbody>{rows.map(([group, name, value, inherited]) => <tr key={name}><td>{group}</td><th scope="row">{name}</th><td>{value}</td><td>{inherited ? 'Sí' : 'No'}</td></tr>)}</tbody>
+    </table></div>
+  </details>
 }
 
 function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onSelect: Props['onSelect'] }) {
@@ -447,7 +485,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
             ))}
           </div>
           <div className="inspector-content">
-            {activeTab === 'Rasgos' && <Traits world={world} entity={entity} onSelect={onSelect} />}
+            {activeTab === 'Rasgos' && <><Traits world={world} entity={entity} onSelect={onSelect} /><VitalProfile world={world} entity={entity} /></>}
             {activeTab === 'Genoma' && <Genotype key={entity.id} world={world} entity={entity} onSelect={onSelect} onEdit={onEdit} />}
             {activeTab === 'Linaje' && <Genealogy world={world} entity={entity} onSelect={onSelect} />}
             {activeTab === 'Tolerancias' && isBlob(entity) && <Tolerances animal={entity} world={world} onSelect={onSelect} />}

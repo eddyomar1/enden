@@ -146,3 +146,7 @@ Todas las plantas pueden reproducirse asexualmente aunque crezcan aisladas. Cada
 Los siguientes pasos contemplan dispersión de semillas por animales, más relaciones entre especies y escenarios guiados. La persistencia de partidas se podrá incorporar sobre el estado serializable del motor cuando el proyecto necesite una base de datos.
 
 La licencia del proyecto se definirá antes de su publicación.
+
+### Características individuales
+
+En **Rasgos → Características y herencia** se pueden consultar la salud, la velocidad, las reservas, los sentidos, el metabolismo y la conducta. Los multiplicadores se transmiten mediante la reproducción sexual o asexual y pueden mutar. El hambre, la sed, la salud actual y la energía se inicializan al nacer, y la edad se calcula desde el nacimiento. El simulador usa el tiempo de reacción para ponderar las decisiones dentro de un día simulado. En la flora, los sentidos representan respuestas del crecimiento y de la defensa, y la biomasa representa la reserva disponible.

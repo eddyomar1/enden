@@ -1,3 +1,4 @@
+import { stats } from './vitals.ts'
 import { isBasal, species } from './species.ts'
 import type { SpeciesId } from './species.ts'
 import { phenotype } from './evolution.ts'
@@ -43,11 +44,13 @@ export function individualSize(world: World, entity: Entity) {
 }
 
 function sizeFactors(world: World, entity: Entity, traits = isBlob(entity) ? blobTraits(entity) : null) {
-  const adult = adultSize[entity.species]
+  const reference = adultSize[entity.species]
+  const scale = stats(entity).size
+  const adult = { massKg: reference.massKg * scale ** 3, lengthM: reference.lengthM * scale }
   if (isBite(entity)) {
     if (entity.bite.stage === 'adult') return adult
     const progress = Math.min(1, ageOf(world, entity) / biteTraits(entity).maturityDays)
-    return { massKg: 0.001 + 0.005 * progress, lengthM: 0.016 + 0.024 * progress }
+    return { massKg: (0.001 + 0.005 * progress) * scale ** 3, lengthM: (0.016 + 0.024 * progress) * scale }
   }
   const maturity = species[entity.species].maturity
   const growth = entity.kind === 'flora' ? entity.biomass : 0.16 + 0.84 * Math.min(1, ageOf(world, entity) / maturity)

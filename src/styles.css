@@ -932,3 +932,9 @@ svg { flex-shrink: 0; }
 @media (max-width: 670px) {
   .globe-legend { left: 11px; bottom: 127px; }
 }
+
+.vital-profile { margin: 1rem 0; }
+.vital-profile summary { cursor: pointer; }
+.vital-profile-scroll { overflow-x: auto; }
+.vital-profile table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.vital-profile th, .vital-profile td { padding: 0.45rem 0.35rem; text-align: left; vertical-align: top; border-bottom: 1px solid #ffffff20; }

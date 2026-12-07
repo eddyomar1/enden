@@ -1,3 +1,4 @@
+import { injure, reactionFactor, senses, stats, updateVitals } from './vitals.ts'
 import { blobTraits, breedingCosts, patchRadiusKm, primordialPatches } from './blob.ts'
 import { nutrientZoneRadius } from './nutrients.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
@@ -79,7 +80,7 @@ export function biteMobility(bite: Bite, age: number, day: number) {
     return { kmPerDay: drift, kmPerHour: drift / 24 }
   }
   if (bite.bite.activity || isCoastalBite(bite, day)) return { kmPerDay: 0, kmPerHour: 0 }
-  return { kmPerDay: flightSpeed * biteTraits(bite).flightHours, kmPerHour: flightSpeed }
+  return { kmPerDay: flightSpeed * stats(bite).speed * biteTraits(bite).flightHours, kmPerHour: flightSpeed * stats(bite).speed }
 }
 
 function addBite(world: World, point: Point, birth: ReturnType<typeof founderGenome>, state: BiteState, age = 0): Bite {
@@ -129,6 +130,7 @@ export function advanceBits(world: World, bites: Bite[]) {
       bite.bite.flightHours = 0
       continue
     }
+    updateVitals(bite, 0.1, 0.2)
     const age = ageOf(world, bite)
     const maturity = biteTraits(bite).maturityDays
     const mortalityProgress = bite.bite.mortalityProgress
@@ -155,12 +157,13 @@ function defendGestation(world: World, blob: BlobAnimal, bite: AdultBite) {
 }
 
 function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) {
+  const speed = flightSpeed * stats(bite).speed
   const hours = biteTraits(bite).flightHours - bite.bite.flightHours
   const origin = { x: bite.x, y: bite.y }
   const before = bite.traveledTodayKm
-  moveTowards(bite, target, Math.min(hours * flightSpeed, Math.max(0, bite.energy - 1) * flightKmPerEnergy))
+  moveTowards(bite, target, Math.min(hours * speed, Math.max(0, bite.energy - 1) * flightKmPerEnergy))
   const flown = bite.traveledTodayKm - before
-  bite.bite.flightHours += flown / flightSpeed
+  bite.bite.flightHours += flown / speed
   bite.energy -= flown / flightKmPerEnergy
   for (const blob of blobs) {
     if (blob.died !== null || latitudeSeparationKm(origin, blob, PRIMORDIAL_RADIUS_KM) > flown + 0.22) continue
@@ -179,8 +182,9 @@ function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) 
     }
     if (flown === 0 || biteCounterChance === 0 || random(world) >= biteCounterChance) continue
     bite.energy -= biteCounterDamage
+    injure(bite, biteCounterDamage)
     log(world, 'interacción', `${entityLabel(blob)} hirió al Bite ${entityLabel(bite)} durante su vuelo.`, undefined, bite.id)
-    if (bite.energy <= 0) die(world, bite, `un contraataque de ${entityLabel(blob)}`)
+    if (bite.energy <= 0 || bite.vitals?.health === 0) die(world, bite, `un contraataque de ${entityLabel(blob)}`)
     break
   }
 }
@@ -213,7 +217,8 @@ function followMeal(world: World, bite: AdultBite, activity: BiteActivity) {
       delete bite.bite.activity
       return
     }
-    bite.energy = Math.min(100, bite.energy + 20)
+    bite.energy = Math.min(100 * stats(bite).stamina, bite.energy + 20)
+    updateVitals(bite, 0.5, 0.3, 0)
     if (world.day - activity.since < feedingDays) return
     delete world.corpses[corpse.id]
     delete bite.bite.activity
@@ -230,7 +235,8 @@ function followMeal(world: World, bite: AdultBite, activity: BiteActivity) {
   } else if (host.died === null) {
     const drained = Math.min(2.5, Math.max(0, host.energy - 1))
     host.energy -= drained
-    bite.energy = Math.min(100, bite.energy + drained)
+    bite.energy = Math.min(100 * stats(bite).stamina, bite.energy + drained)
+    updateVitals(bite, drained / 25, 0.15, 0)
   }
   if (host.died !== null) {
     delete bite.bite.activity
@@ -243,8 +249,8 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
     const entity = world.entities[id]
     return reservedBy === undefined && entity.species === 'blob' ? [entity] : []
   })
-  const target = nearest(bite, carcasses, 10)
-    ?? nearest(bite, blobs.filter((blob) => blob.died === null && !occupied.has(blob.id)), 6)
+  const target = nearest(bite, carcasses, senses(bite, 10).smell)
+    ?? nearest(bite, blobs.filter((blob) => blob.died === null && !occupied.has(blob.id)), senses(bite, 6).vision)
   if (!target) {
     const heading = bite.heading + (random(world) - 0.5) * 1.4
     fly(world, bite, destinationAt(bite, heading, 3, PRIMORDIAL_RADIUS_KM), blobs)
@@ -258,8 +264,8 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
   }
   const shelter = primordialPatches.some((patch) => patch.refuge && distance(target, patch) < patchRadiusKm(patch, world.day))
     || world.nutrients.zones.some((zone) => distance(target, zone) < nutrientZoneRadius(zone, world.day))
-  if (!isBlob(target) || random(world) >= attachmentChance * (shelter ? 0.12 : 1)) return
-  if (random(world) < blobTraits(target).biteEscapeChance) {
+  if (!isBlob(target) || random(world) >= attachmentChance * reactionFactor(bite) * (shelter ? 0.12 : 1)) return
+  if (random(world) < blobTraits(target).biteEscapeChance * stats(target).timidity / stats(target).reaction) {
     log(world, 'interacción', `${entityLabel(target)} esquivó el ataque del Bite ${entityLabel(bite)}.`, undefined, target.id)
     return
   }
@@ -354,16 +360,20 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
     if (bite.died !== null) continue
     const cold = coldDamage(world, bite)
     const killedByCold = cold > 0 && bite.energy <= cold
-    bite.energy -= cold + (isCoastalBite(bite, world.day) ? 0.2 : 0.75)
+    const resting = isCoastalBite(bite, world.day)
+    injure(bite, cold)
+    updateVitals(bite, 0, resting ? 0.25 : 0.07)
+    bite.energy -= cold + (resting ? 0.2 : 0.75) * stats(bite).metabolism
+    if (resting && cold === 0) bite.energy = Math.min(100 * stats(bite).stamina, bite.energy + 0.35)
     const activity = bite.bite.activity
-    if (world.day - bite.bite.maturedOn >= species.bite.lifespan || bite.energy <= 0) {
+    if (world.day - bite.bite.maturedOn >= species.bite.lifespan || bite.energy <= 0 || bite.vitals?.health === 0) {
       if (activity?.kind === 'feeding') {
         const corpse = world.corpses[activity.corpse]
         if (corpse?.reservedBy === bite.id) world.corpses[corpse.id] = { ...corpse, reservedBy: undefined }
       }
       const mate = bite.bite.mate === undefined ? undefined : byId.get(bite.bite.mate)
       clearMating(bite, mate)
-      die(world, bite, killedByCold ? 'exposición al frío' : bite.energy <= 0 ? 'agotamiento' : 'vejez')
+      die(world, bite, killedByCold || bite.vitals?.health === 0 ? 'exposición al frío' : bite.energy <= 0 ? 'agotamiento' : 'vejez')
       living--
       continue
     }

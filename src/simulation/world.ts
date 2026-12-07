@@ -1,3 +1,5 @@
+import { detects, inheritVitals, initialVitals, injure, reactionFactor, senses, stats, updateVitals } from './vitals.ts'
+import type { VitalBody } from './vitals.ts'
 import { isBasal, isFauna, scenarioSpecies, species, speciesIds } from './species.ts'
 import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, SpeciesId } from './species.ts'
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
@@ -23,7 +25,7 @@ export { DAYS_PER_SEASON } from './polar.ts'
 export const skeletalMutationFactor = 0.45
 
 type Pair = [Chromosome, Chromosome]
-type Birth = {
+type Birth = VitalBody & {
   genome: Pair
   mutations: [number[], number[]]
   parents: [number] | [number, number] | null
@@ -96,6 +98,7 @@ export type Census = Record<SpeciesId, Reading>
 export type Sample = { day: number; all: Census; zones: Record<ZoneId, Census>; lineages: Record<string, number> }
 
 export type World = {
+  vitalRng?: number
   seed: number
   scenario: Scenario
   rng: number
@@ -190,11 +193,12 @@ export function mobility(world: World, animal: Animal) {
   if (isBite(animal)) return biteMobility(animal, ageOf(world, animal), world.day)
   const definition = species[animal.species]
   const growth = Math.max(0.45, Math.min(1, ageOf(world, animal) / definition.maturity))
-  const condition = clamp(animal.energy / 65, 0.28, 1)
+  const needs = animal.vitals?.thirst ?? 0
+  const condition = clamp(animal.energy / 65, 0.28, 1) * (1 - Math.max(0, needs - 0.75) * 0.5)
   const traits = isBlob(animal) ? blobTraits(animal) : null
   const flexion = traits ? 0.75 + gene(animal, 3) * 0.5 : 1
   const speed = definition.movement.kmPerHour * (0.65 + 0.7 * (traits?.tail ?? gene(animal, 1)))
-    * growth * condition * flexion * (traits?.swimFactor ?? 1)
+    * stats(animal).speed * growth * condition * flexion * (traits?.swimFactor ?? 1)
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
   const kmPerDay = traits
     ? Math.min(speed * hours, Math.max(0, animal.energy) / traits.energyPerKm)
@@ -248,6 +252,11 @@ function gamete(world: World, parent: Animal) {
   return mutateChromosome(world, chromosome, parent.species, rate)
 }
 
+function vitalRoll(world: World) {
+  world.vitalRng = (Math.imul(world.vitalRng ?? (world.seed ^ 0x24b539), 1664525) + 1013904223) >>> 0
+  return world.vitalRng / 4294967296
+}
+
 export function inheritFromPair(world: World, mother: Animal, father: Animal): Birth {
   const [firstStrand, firstMutations] = gamete(world, mother)
   const [secondStrand, secondMutations] = gamete(world, father)
@@ -255,6 +264,7 @@ export function inheritFromPair(world: World, mother: Animal, father: Animal): B
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
     parents: [mother.id, father.id],
+    vitalGenes: inheritVitals(mother, father, world.mutationRate, () => vitalRoll(world)),
     generation: Math.max(mother.generation, father.generation) + 1,
     ...inheritBlobBody(world, mother, father),
   }
@@ -267,6 +277,7 @@ export function inheritFromSingle(world: World, parent: Entity): Birth {
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
     parents: [parent.id],
+    vitalGenes: inheritVitals(parent, undefined, world.mutationRate, () => vitalRoll(world)),
     generation: parent.generation + 1,
     ...inheritBlobBody(world, parent),
   }
@@ -348,12 +359,12 @@ function foundingPosition(world: World, id: SpeciesId) {
 
 export function addEntity(world: World, id: SpeciesId, point: Point, birth: Birth, age = 0) {
   const common: Organism = {
-    ...birth, x: point.x, y: point.y, id: world.nextId++, zone: world.scenario === 'primordial' ? 'ocean' : zoneAt(point.x, point.y),
+    ...birth, vitals: initialVitals(birth), x: point.x, y: point.y, id: world.nextId++, zone: world.scenario === 'primordial' ? 'ocean' : zoneAt(point.x, point.y),
     born: world.day - age, died: null, contact: null, lastReproduced: world.day, edits: [[], []],
   }
   const entity: Entity = isFauna(id)
     ? {
-        ...common, kind: 'fauna', species: id, energy: (age ? between(world, 61, 95) : 72) * (id === 'blob' ? blobTraits(birth).capacity / 100 : 1),
+        ...common, kind: 'fauna', species: id, energy: (age ? between(world, 61, 95) : 72) * (id === 'blob' ? blobTraits(birth).capacity / 100 : stats(birth).stamina),
         load: 0, sex: random(world) < 0.5 ? 'female' : 'male',
         heading: between(world, 0, Math.PI * 2), destination: null, traveledTodayKm: 0, traveledTotalKm: 0,
         lineage: isBasal(id) ? id : null,
@@ -513,13 +524,17 @@ function updatePlant(world: World, plant: Plant, condition: number) {
   const stress = definition.habitat === 'sea'
     ? Math.max(0, 0.54 - condition - gene(plant, 1) * 0.20)
     : Math.max(0, 0.30 - condition - (plant.species === 'fern' ? gene(plant, 1) * 0.085 : 0.05))
+  const traits = stats(plant)
+  const lightResponse = Math.sqrt(traits.vision * traits.angle)
+  updateVitals(plant, condition * 0.16 * lightResponse, condition * 0.20)
+  injure(plant, stress * 4 * stats(plant).metabolism)
   const cost = plant.species === 'heather' ? plant.defense * 0.025 : 0
   plant.biomass = clamp(
-    plant.biomass + (0.025 + growth * 0.053) * condition * (1.52 - plant.biomass)
-      + (condition > 0.29 ? 0.012 : 0) - stress * 0.22 - cost, 0, 1,
+    plant.biomass + (0.025 + growth * 0.053) * condition * lightResponse * (1.52 - plant.biomass)
+      + (condition > 0.29 ? 0.012 : 0) - stress * 0.22 * traits.metabolism - cost, 0, traits.stamina,
   )
   plant.defense *= 0.80
-  if (plant.biomass < 0.027) die(world, plant, 'pérdida de biomasa')
+  if (plant.biomass < 0.027 || plant.vitals?.health === 0) die(world, plant, 'pérdida de biomasa')
   else if (ageOf(world, plant) > definition.lifespan + growth * 65) die(world, plant, 'vejez')
 }
 
@@ -612,17 +627,19 @@ function facilitateReproduction(world: World, animal: Animal, plant: Plant) {
 
 function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet, stride: number) {
   const tolerance = gene(animal, 2)
-  if (animal.energy > 70 && random(world) < 0.21) {
+  if (animal.energy > 70 && (animal.vitals?.hunger ?? 0) < 0.75 && random(world) < 0.21) {
     wander(world, animal, stride)
     return
   }
-  const range = 2 + stride * (1 + gene(animal, 3) * 1.2)
+  const baseRange = 2 + stride * (1 + gene(animal, 3) * 1.2)
+  const sensory = senses(animal, baseRange)
+  const range = Math.max(sensory.vision, sensory.hearing, sensory.smell)
   let target: Plant | undefined
   let best = 0
   for (const plant of plants) {
     if (plant.died !== null || plant.biomass < 0.13 || !sameIsland(animal, plant) || latitudeSeparationKm(animal, plant) > range) continue
     const separation = distanceKm(animal, plant)
-    if (separation > range) continue
+    if (!detects(animal, baseRange, separation, bearingTo(animal, plant) - animal.heading, 1)) continue
     const preference = plant.species === diet.preferred ? 0.24 : 0
     const score = (1 - separation / range) * 0.64 + plant.biomass * 0.31 + preference
       - compoundOf(plant) * (1 - tolerance) * 0.46
@@ -643,14 +660,16 @@ function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet,
   }
 
   const reserve = target.species === 'heather' ? 0.025 : 0.062
-  const amount = Math.min(target.biomass - reserve, diet.bite)
+  const amount = Math.min(target.biomass - reserve, diet.bite * stats(animal).size / stats(target).size)
   const dose = amount * compoundOf(target) * 3.15
   target.biomass -= amount
+  injure(target, amount * 100 / stats(target).aggression)
+  updateVitals(animal, amount * 4, amount * 3, 0)
   const previousLoad = animal.load
   animal.load = clamp(animal.load + dose, 0, 1)
-  animal.energy = Math.min(100, animal.energy + amount * diet.nutrition * digestiveActivity(animal))
+  animal.energy = Math.min(100 * stats(animal).stamina, animal.energy + amount * diet.nutrition * digestiveActivity(animal))
   if (target.species === 'heather') {
-    target.defense = clamp(target.defense + amount * (2.4 + gene(target, 2) * 3.1), 0, 1)
+    target.defense = clamp(target.defense + amount * (2.4 + gene(target, 2) * 3.1) * Math.sqrt(stats(target).smell * stats(target).hearing) * reactionFactor(target), 0, 1)
   } else {
     target.biomass += amount * gene(target, 2) * 0.18
   }
@@ -659,26 +678,30 @@ function graze(world: World, animal: Animal, plants: Plant[], diet: GrazingDiet,
   if (animal.load >= 0.33 && previousLoad < 0.33 && random(world) < 0.25) {
     log(world, 'interacción', entityLabel(animal) + ' acumuló compuesto amargo al comer brezo.', animal.zone, animal.id)
   }
-  if (target.biomass < 0.043) die(world, target, 'herbivoría')
+  if (target.biomass < 0.043 || target.vitals?.health === 0) die(world, target, 'herbivoría')
   else facilitateReproduction(world, animal, target)
 }
 
 function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDiet | null, stride: number) {
-  if (diet && predator.energy > 50) {
+  if (diet && predator.energy > 50 && (predator.vitals?.hunger ?? 0) < 0.75) {
     wander(world, predator, stride * 0.24)
     return true
   }
-  const range = 2 + stride * (1.2 + gene(predator, 3) * 1.4)
+  const baseRange = 2 + stride * (1.2 + gene(predator, 3) * 1.4)
+  const sensory = senses(predator, baseRange)
+  const range = Math.max(sensory.vision, sensory.hearing, sensory.smell)
   let prey: Animal | undefined
   let best = -Infinity
   for (const candidate of animals) {
     if (candidate.id === predator.id || candidate.died !== null || !sameIsland(predator, candidate)
       || latitudeSeparationKm(predator, candidate) > range) continue
-    const relativeSize = (0.45 + gene(candidate, 0) * 1.5) * Math.max(0.45, Math.min(1, ageOf(world, candidate) / species[candidate.species].maturity))
-    const preference = diet ? diet.prey.indexOf(candidate.species) : relativeSize < (0.45 + gene(predator, 0) * 1.5) * 0.76 ? 0 : -1
+    const relativeSize = stats(candidate).size * (0.45 + gene(candidate, 0) * 1.5) * Math.max(0.45, Math.min(1, ageOf(world, candidate) / species[candidate.species].maturity))
+    const preference = diet ? diet.prey.indexOf(candidate.species) : relativeSize < stats(predator).size * (0.45 + gene(predator, 0) * 1.5) * 0.76 ? 0 : -1
     if (preference < 0) continue
     const separation = distanceKm(predator, candidate)
-    if (separation > range) continue
+    const wind = Math.PI / 2 + Math.sin(world.day / 30) * Math.PI / 3
+    const scent = 0.8 + 0.2 * Math.cos(bearingTo(candidate, predator) - wind)
+    if (!detects(predator, baseRange, separation, bearingTo(predator, candidate) - predator.heading, scent)) continue
     const score = 1 - separation / range - preference * 0.17 + (1 - candidate.energy / 100) * 0.20
     if (score <= best) continue
     best = score
@@ -691,15 +714,23 @@ function hunt(world: World, predator: Animal, animals: Animal[], diet: HuntingDi
 
   moveTowards(world, predator, prey, stride)
   const separation = distanceKm(predator, prey)
-  if (separation > 0.045) return true
+  if (separation > 0.045 * stats(prey).size) return true
   const marine = species[predator.species].habitat === 'sea'
   const midpoint = destinationAt(predator, bearingTo(predator, prey), separation / 2)
   const midwayOnLand = onLand(midpoint.x, midpoint.y)
   if (marine === midwayOnLand) return true
   const chance = clamp(0.24 + gene(predator, 2) * 0.58 - gene(prey, 1) * 0.24, 0.10, 0.77)
-  if (random(world) >= chance) return true
+  const preyGenes = stats(prey)
+  if (preyGenes.timidity > 1 && random(world) < (preyGenes.timidity - 1) / (preyGenes.reaction + preyGenes.aggression)) {
+    move(world, prey, bearingTo(prey, predator) + Math.PI, mobility(world, prey).kmPerDay * 0.3)
+    return true
+  }
+  if (random(world) >= Math.min(1, chance * reactionFactor(predator) / reactionFactor(prey))) return true
+  injure(prey, 100 * stats(predator).size)
+  if (prey.vitals?.health !== 0) return true
 
-  predator.energy = Math.min(100, predator.energy + 55 + gene(prey, 0) * 31)
+  predator.energy = Math.min(100 * stats(predator).stamina, predator.energy + 55 + gene(prey, 0) * 31)
+  updateVitals(predator, 0.8, 0.45, 0)
   predator.contact = { kind: 'hunt', id: prey.id, day: world.day }
   prey.contact = { kind: 'preyed', id: predator.id, day: world.day }
   die(world, prey, 'depredación')
@@ -716,15 +747,26 @@ function feed(world: World, animal: Animal, animals: Animal[], plants: Plant[], 
   const traversing = !marine && !onLand(animal.x, animal.y)
   animal.load = Math.max(0, animal.load - (0.033 + tolerance * 0.16))
   const metabolism = predator ? 3.1 + gene(animal, 0) * 1.45 : 4.3 + gene(animal, 0) * 2.8
-  animal.energy -= metabolism * (traversing ? 0.38 : 1) + Math.max(0, (marine ? 0.55 : 0.36) - condition) * 7
+  animal.energy -= metabolism * stats(animal).metabolism * (traversing ? 0.38 : 1) + Math.max(0, (marine ? 0.55 : 0.36) - condition) * 7
     + Math.max(0, animal.load - 0.18) * (6.4 - tolerance * 3.5)
+  updateVitals(animal, 0, marine ? 0.2 : condition * 0.22)
   if (!marine && useCrossing(world, animal, stride)) return
+  if (!marine && (animal.vitals?.thirst ?? 0) > 0.75) {
+    const currentMoisture = moistureAt(world, animal.zone)
+    const wetter = zoneIds.filter((zone) => zones[zone].island === zones[animal.zone].island
+      && zones[zone].habitat === 'land' && moistureAt(world, zone) > currentMoisture + 0.1)
+      .sort((a, b) => moistureAt(world, b) - moistureAt(world, a))[0]
+    if (wetter) {
+      moveTowards(world, animal, zones[wetter], stride)
+      return
+    }
+  }
 
   if (isBasal(animal.species) && definition.diet.mode === 'herbivore') {
     const traits = phenotype(animal)
     // Background microbial food supports small animals while larger bodies still benefit from grazing or prey.
     const biofilm = 5.8 + 3.4 * condition + 0.8 * localAdaptation(world, animal) - gene(animal, 6) * 1.8
-    animal.energy = Math.min(100, animal.energy + biofilm)
+    animal.energy = Math.min(100 * stats(animal).stamina, animal.energy + biofilm)
     if (animal.energy < (traits.diet === 'hunter' ? 90 : 72) && traits.diet !== 'grazer'
       && random(world) < (traits.diet === 'hunter' ? 0.78 : 0.37) && hunt(world, animal, animals, null, stride)) return
     graze(world, animal, plants, definition.diet, stride * (traits.roaming === 'resident' ? 0.72 : 1))
@@ -864,6 +906,7 @@ function blobContact(blobby: BlobAnimal, element: ElementId, day: number, streng
   const contact = expose(blobby.physiology, element, day, elements[element].damage * strength, blobTraits(blobby).resistance)
   blobby.physiology = contact.physiology
   blobby.energy -= contact.damage
+  injure(blobby, contact.damage)
 }
 
 function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number, inTerritory: (point: Point) => boolean, range: number) {
@@ -894,6 +937,8 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
   blob.physiology = meal.physiology
   const gained = Math.min(food.food, Math.max(0, traits.capacity - blob.energy))
   blob.energy = Math.min(traits.capacity, blob.energy + gained) - meal.damage
+  injure(blob, meal.damage)
+  updateVitals(blob, gained / 60, 0.2, 0)
   const eaters = [...corpse.eaters, blob.id]
   const depleted = eaters.length >= corpseMeals
   if (depleted) delete world.corpses[body.id]
@@ -934,8 +979,8 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const budget = mobility(world, blob).kmPerDay
   const center = blob.territoryCenter
   const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
-  let hunting = blob.energy < traits.capacity * 0.91 ? findAquaticPrey(blob, aquaticPrey, inTerritory, hasNutrients ? 4.5 : 12) : undefined
-  let scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, hasNutrients ? 2.2 : 5)
+  let hunting = (blob.energy < traits.capacity * 0.91 || (blob.vitals?.hunger ?? 0) > 0.75) ? findAquaticPrey(blob, aquaticPrey, inTerritory, senses(blob, hasNutrients ? 4.5 : 12).vision) : undefined
+  let scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, senses(blob, hasNutrients ? 2.2 : 5).smell)
   let target: DailyPatch | undefined
   let best = 0
   const nearbyFood = (hunting?.separation ?? scavenging?.separation ?? Infinity) <= 1.5
@@ -994,7 +1039,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   blob.traveledTodayKm = travel
   blob.traveledTotalKm += travel
   const temperature = world.climate.ocean.temperature
-  blob.energy -= travel * traits.energyPerKm + traits.maintenance + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
+  blob.energy -= travel * traits.energyPerKm + traits.maintenance * stats(blob).metabolism + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
 
   const exposures = new Map<ElementId, number>()
   let intake = 0
@@ -1014,6 +1059,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const absorption = 0.78 + gene(blob, 2) * 0.52
   const gained = Math.max(0, Math.min(traits.capacity - blob.energy, intake * absorption))
   blob.energy = Math.min(traits.capacity, blob.energy + gained)
+  updateVitals(blob, gained / 60, 0.25)
   if (source !== undefined && gained > 0) {
     const updated = spendNutrients(world.nutrients, source, gained / absorption)
     if (updated === null) {
@@ -1022,10 +1068,11 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     } else if (updated) nutrientLookup.set(source, updated)
   }
   if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
-  if (hunting && distanceKm(blob, hunting.target, PRIMORDIAL_RADIUS_KM) <= 0.065) {
+  if (hunting && distanceKm(blob, hunting.target, PRIMORDIAL_RADIUS_KM) <= 0.065 * stats(hunting.target).size) {
     const prey = hunting.target
     const larva = prey.bite.stage === 'larva'
     blob.energy = Math.min(traits.capacity, blob.energy + elements.bit.food)
+    updateVitals(blob, 1, 0.25, 0)
     if (larva) blobContact(blob, 'bit', world.day)
     blob.contact = { kind: 'hunt', id: prey.id, day: world.day }
     prey.contact = { kind: 'preyed', id: blob.id, day: world.day }
@@ -1147,7 +1194,8 @@ function advancePrimordial(world: World) {
   for (const blob of blobs) {
     const damage = polarColdDamage(blob, world.day, coldTolerance(individualMassKg(world, blob), true))
     blob.energy -= damage
-    if (damage > 0 && blob.energy <= 0) die(world, blob, 'exposición al frío')
+    injure(blob, damage)
+    if (damage > 0 && (blob.energy <= 0 || blob.vitals?.health === 0)) die(world, blob, 'exposición al frío')
     else swimBlob(world, blob, corpses, aquaticPrey, guardedBodies, patches, nutrientLookup, hasNutrients)
   }
   for (let first = 0; first < blobs.length; first++) {
@@ -1170,7 +1218,7 @@ function advancePrimordial(world: World) {
   }
   for (const blob of blobs) {
     if (blob.died !== null) continue
-    if (blob.energy <= 0) die(world, blob, blob.lastEncounter?.day === world.day && blob.lastEncounter.damage > 0 ? 'un choque con otro Blob' : 'agotamiento')
+    if (blob.energy <= 0 || blob.vitals?.health === 0) die(world, blob, blob.lastEncounter?.day === world.day && blob.lastEncounter.damage > 0 ? 'un choque con otro Blob' : 'agotamiento')
     else if (ageOf(world, blob) > species.blob.lifespan + Math.min(1, gene(blob, 0)) * 26) die(world, blob, 'vejez')
   }
   advanceBites(world, bites, blobs)
@@ -1181,7 +1229,7 @@ function advancePrimordial(world: World) {
 function blobAttack(world: World, attacker: BlobAnimal, target: BlobAnimal) {
   if (!canAttack(attacker.sex, target.sex)) return 0
   const { attackChance, attackDamage } = blobTraits(attacker)
-  if (attackChance === 0 || random(world) >= attackChance) return 0
+  if (attackChance === 0 || random(world) >= attackChance * reactionFactor(attacker)) return 0
   log(world, 'interacción', `${entityLabel(attacker)} atacó a ${entityLabel(target)} e infligió ${Math.round(attackDamage * 100) / 100} puntos de daño.`, undefined, target.id)
   return attackDamage
 }
@@ -1189,6 +1237,7 @@ function blobAttack(world: World, attacker: BlobAnimal, target: BlobAnimal) {
 function recordEncounter(blob: BlobAnimal, other: BlobAnimal, day: number, interaction: ReturnType<typeof blobClash>, attackReceived: number, attackDealt: number) {
   const damage = (interaction.loser === blob.id ? clashDamage : 0) + attackReceived
   blob.energy -= damage
+  injure(blob, damage)
   const previous = blob.lastEncounter
   if (previous?.day === day && (previous.damage > damage
     || (previous.damage === damage && previous.attackDealt > attackDealt)
@@ -1224,7 +1273,7 @@ function advanceDay(world: World) {
     for (const animal of animals) {
       if (animal.died !== null) continue
       feed(world, animal, animals, plants, conditions[animal.zone])
-      if (animal.energy <= 0) die(world, animal, 'agotamiento')
+      if (animal.energy <= 0 || animal.vitals?.health === 0) die(world, animal, 'agotamiento')
       else if (ageOf(world, animal) > species[animal.species].lifespan + gene(animal, 0) * 46) die(world, animal, 'vejez')
     }
     reproduceAnimals(world, animals, habitat)

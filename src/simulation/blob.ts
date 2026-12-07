@@ -1,3 +1,5 @@
+import { stats } from './vitals.ts'
+import type { VitalBody } from './vitals.ts'
 import { distanceKm } from './geography.ts'
 import { nutrientFadeDays } from './nutrients.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
@@ -55,7 +57,8 @@ export function isOpenBlobAllele(species: string, locus: number) {
   return species === 'blob' && (locus === 0 || locus === 1 || locus === 4)
 }
 
-export function blobTraits({ genome: [a, b], body = ancestralBlobBody, bodyPerformance, generation }: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance' | 'generation'>) {
+export function blobTraits(blob: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance' | 'generation'> & VitalBody) {
+  const { genome: [a, b], body = ancestralBlobBody, bodyPerformance, generation } = blob
   const widthGene = a[0] / 2 + b[0] / 2
   const tailGene = a[1] / 2 + b[1] / 2
   const scale = Math.max(1, widthGene, tailGene)
@@ -70,7 +73,7 @@ export function blobTraits({ genome: [a, b], body = ancestralBlobBody, bodyPerfo
   return {
     torso,
     tail,
-    capacity: (80 + 40 * torso) * (1 + 0.4 * widthGrowth),
+    capacity: (80 + 40 * torso) * (1 + 0.4 * widthGrowth) * stats(blob).stamina,
     lengthGrowth: 1 + 0.35 * widthGrowth + 0.45 * tailGrowth,
     thicknessGrowth: 1 + 0.65 * widthGrowth,
     energyPerKm: generation === 1 ? 0.5 : 2 * (1 - 0.30 * tail) * performance.energy,
