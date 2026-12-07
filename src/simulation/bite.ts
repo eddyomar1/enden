@@ -2,14 +2,17 @@ import { blobTraits, breedingCosts, patchRadiusKm, primordialPatches } from './b
 import { nutrientZoneRadius } from './nutrients.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
 import { species } from './species.ts'
-import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
+import { PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORELINE, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
+import { coldTolerance, polarColdDamage } from './polar.ts'
+import { individualMassKg } from './scale.ts'
 import { addEntity, ageOf, die, entityLabel, founderGenome, gene, inheritFromPair, inheritFromSingle, isBlob, isGuardingGestation, log, random } from './world.ts'
 import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
 export const attachmentDays = 10
 export const feedingDays = 5
 export const maxClutchSize = 10
+export const coastalRestDays = 50
 const larvalMortality = 0.30
 export const bitColor = '#f3d686'
 
@@ -27,6 +30,7 @@ type Adult = {
   nest?: Point
   nextNestSearch?: number
   nestSearchFailed?: boolean
+  coast?: { target: Point; until?: number }
 }
 
 export type BiteState = { stage: 'larva'; driftTo: Point; mortalityProgress?: number } | Adult
@@ -42,6 +46,10 @@ const antipodeKm = Math.PI * PRIMORDIAL_RADIUS_KM
 
 export function isBite(entity: Entity): entity is Bite {
   return entity.kind === 'fauna' && entity.species === 'bite' && entity.bite !== undefined
+}
+
+export function isCoastalBite(bite: Bite, day: number) {
+  return bite.bite.stage === 'adult' && bite.bite.coast?.until !== undefined && day <= bite.bite.coast.until
 }
 
 function isAdult(entity: Entity): entity is AdultBite {
@@ -64,12 +72,12 @@ function nurseryDays(bite: Bite) {
   return Math.floor(biteTraits(bite).maturityDays * 0.60)
 }
 
-export function biteMobility(bite: Bite, age: number) {
+export function biteMobility(bite: Bite, age: number, day: number) {
   if (bite.bite.stage === 'larva') {
     const drift = age < nurseryDays(bite) ? 0 : currentKmPerDay(bite)
     return { kmPerDay: drift, kmPerHour: drift / 24 }
   }
-  if (bite.bite.activity) return { kmPerDay: 0, kmPerHour: 0 }
+  if (bite.bite.activity || isCoastalBite(bite, day)) return { kmPerDay: 0, kmPerHour: 0 }
   return { kmPerDay: flightSpeed * biteTraits(bite).flightHours, kmPerHour: flightSpeed }
 }
 
@@ -138,7 +146,14 @@ export function advanceBits(world: World, bites: Bite[]) {
     if (age >= maturity) {
       bite.bite = { stage: 'adult', maturedOn: world.day, flightHours: 0, fed: false }
       log(world, 'interacción', `${entityLabel(bite)} completó la metamorfosis y se convirtió en Bite.`, undefined, bite.id)
-    } else if (age >= nurseryDays(bite)) {
+      continue
+    }
+    bite.energy -= coldDamage(world, bite)
+    if (bite.energy <= 0) {
+      die(world, bite, 'exposición al frío')
+      continue
+    }
+    if (age >= nurseryDays(bite)) {
       moveTowards(bite, bite.bite.driftTo, currentKmPerDay(bite))
     }
   }
@@ -284,7 +299,7 @@ function nearestNest(bite: AdultBite, blobs: BlobAnimal[], separation: number) {
 }
 
 function readyToLay(bite: AdultBite, day: number) {
-  return bite.died === null && !bite.bite.activity && bite.bite.fed && bite.energy > breedingCosts[bite.sex] + 5
+  return bite.died === null && !bite.bite.activity && !bite.bite.coast && bite.bite.fed && bite.energy > breedingCosts[bite.sex] + 5
     && day - bite.lastReproduced >= species.bite.breedingInterval
 }
 
@@ -294,6 +309,24 @@ function clearMating(bite: AdultBite, mate?: AdultBite) {
   delete bite.bite.nestSearchFailed
   delete bite.bite.nextNestSearch
   if (mate?.bite.mate === bite.id) delete mate.bite.mate
+}
+
+// Sample points in the water just beyond each island's shoreline.
+const coastalWaters = primordialIslands.flatMap((island) => Array.from({ length: 48 }, (_, ray) => {
+  const heading = ray * Math.PI * 2 / 48
+  let land = 0
+  let sea = 24
+  for (let iteration = 0; iteration < 14; iteration++) {
+    const midpoint = (land + sea) / 2
+    const sample = destinationAt(island, heading, midpoint, PRIMORDIAL_RADIUS_KM)
+    if (primordialTerrainHeight(sample.x, sample.y) > SHORELINE) land = midpoint
+    else sea = midpoint
+  }
+  return destinationAt(island, heading, sea + 0.35, PRIMORDIAL_RADIUS_KM)
+}))
+
+function coldDamage(world: World, bite: Bite) {
+  return polarColdDamage(bite, world.day, coldTolerance(individualMassKg(world, bite), false))
 }
 
 function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, blobs: BlobAnimal[], count: number) {
@@ -310,6 +343,8 @@ function layClutch(world: World, bite: AdultBite, mate: AdultBite | undefined, b
     parent.energy -= breedingCosts[parent.sex]
     parent.lastReproduced = world.day
     parent.bite.fed = false
+    const target = nearest(parent, coastalWaters)
+    if (target) parent.bite.coast = { target }
   }
   clearMating(bite, mate)
   log(world, 'nacimiento', `${entityLabel(bite)} puso ${count} ${count === 1 ? 'Bit' : 'Bits'} por reproducción ${mate ? 'sexual' : 'asexual'}.`, undefined, larvae[0].id)
@@ -325,7 +360,10 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
 
   // Resolve ongoing meals before assigning free hosts and carcasses.
   for (const bite of adults) {
-    bite.energy -= 0.75
+    if (bite.died !== null) continue
+    const cold = coldDamage(world, bite)
+    const killedByCold = cold > 0 && bite.energy <= cold
+    bite.energy -= cold + (isCoastalBite(bite, world.day) ? 0.2 : 0.75)
     const activity = bite.bite.activity
     if (world.day - bite.bite.maturedOn >= species.bite.lifespan || bite.energy <= 0) {
       if (activity?.kind === 'feeding') {
@@ -334,7 +372,7 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
       }
       const mate = bite.bite.mate === undefined ? undefined : byId.get(bite.bite.mate)
       clearMating(bite, mate)
-      die(world, bite, bite.energy <= 0 ? 'agotamiento' : 'vejez')
+      die(world, bite, killedByCold ? 'exposición al frío' : bite.energy <= 0 ? 'agotamiento' : 'vejez')
       living--
       continue
     }
@@ -345,6 +383,20 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
 
   for (const bite of adults) {
     if (bite.died !== null || bite.bite.activity) continue
+    const coast = bite.bite.coast
+    if (coast?.until !== undefined && world.day > coast.until) {
+      delete bite.bite.coast
+    } else if (coast) {
+      if (coast.until === undefined) {
+        fly(world, bite, coast.target, blobs)
+        if (bite.died !== null) living--
+        else if (distance(bite, coast.target) <= 1e-6) {
+          bite.bite.coast = { ...coast, until: world.day + coastalRestDays }
+          log(world, 'interacción', `${entityLabel(bite)} entró al agua junto a una isla. Pasará 50 días expuesto a los Blobs.`, undefined, bite.id)
+        }
+      }
+      continue
+    }
     const mate = bite.bite.mate === undefined ? undefined : byId.get(bite.bite.mate)
     if (!readyToLay(bite, world.day) || (mate && !readyToLay(mate, world.day))) {
       clearMating(bite, mate)

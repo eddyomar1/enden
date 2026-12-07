@@ -11,6 +11,7 @@ import { attachmentDays, biteTraits, fallbackNestFraction, feedingDays, isBite }
 import { compatibilityAt, geneticDistance, isolationDistance, phenotype } from '../simulation/evolution.ts'
 import { distanceKm } from '../simulation/geography.ts'
 import { adultSize, formatLength, formatMass, individualSize } from '../simulation/scale.ts'
+import { coldTolerance, polarColdDamage } from '../simulation/polar.ts'
 import { depthAt, PRIMORDIAL_RADIUS_KM, zones } from '../simulation/terrain.ts'
 import { Portrait } from './Portrait.tsx'
 import { hasAnatomy } from '../simulation/anatomy.ts'
@@ -62,6 +63,9 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
   const bite = isBite(entity) ? entity.bite : null
   const development = isBite(entity) ? biteTraits(entity) : null
   const activity = bite?.stage === 'adult' ? bite.activity : undefined
+  const coast = bite?.stage === 'adult' ? bite.coast : undefined
+  const cold = blob || bite ? coldTolerance(size.massKg, blob) : null
+  const coldDamage = cold === null ? 0 : polarColdDamage(entity, entity.died ?? world.day, cold)
   const corpse = world.corpses[entity.id]
   const owner = corpse?.reservedBy === undefined ? undefined : world.entities[corpse.reservedBy]
   const contactLabel = contact?.kind === 'hunt' ? 'Última presa'
@@ -72,8 +76,8 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       <div className="meter-list">
         {entity.kind === 'fauna' ? (
           <>
-            {bite?.stage !== 'larva' && <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))}
-              reading={traits ? `${distance.format(Math.max(0, entity.energy))} / ${distance.format(traits.capacity)} puntos` : undefined} />}
+            <Meter label="Energía" value={Math.max(0, entity.energy / (traits?.capacity ?? 100))}
+              reading={traits || bite ? `${distance.format(Math.max(0, entity.energy))} / ${distance.format(traits?.capacity ?? 100)} puntos` : undefined} />
             {bite?.stage === 'larva' && development
               ? <Meter label="Desarrollo larvario" value={Math.min(1, ageOf(world, entity) / development.maturityDays)} />
               : <Meter label={definition.genes[2]} value={gene(entity, 2)} color="#92bd8c" />}
@@ -92,6 +96,8 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' && entity.sex !== 'asexual' ? 'Sexual' : 'Asexual'}</dd></div>
+        {cold !== null && <div><dt>Tolerancia al frío</dt><dd>{distance.format(cold * 100)} % menos daño
+          {coldDamage > 0 && ` · ${distance.format(coldDamage)} puntos/día en esta ubicación`}</dd></div>}
         {bite && development && <>
           <div><dt>Duración larvaria</dt><dd>{development.maturityDays} días</dd></div>
           {bite.stage === 'larva' && entity.died === null && <div><dt>Metamorfosis en</dt><dd>{Math.max(0, development.maturityDays - ageOf(world, entity))} días</dd></div>}
@@ -102,7 +108,9 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
             {entity.died === null && <div><dt>Actividad</dt><dd>{activity?.kind === 'attached'
               ? `Adherido · día ${world.day - activity.since} de ${attachmentDays}`
               : activity?.kind === 'feeding' ? `Comiendo · día ${world.day - activity.since} de ${feedingDays}`
-                : bite.nest ? 'De camino a la puesta' : bite.fed ? 'Puede buscar pareja o un lugar de puesta' : 'Busca un Blob o su cadáver'}</dd></div>}
+                : coast?.until !== undefined ? `En el agua y vulnerable · hasta el día ${coast.until}`
+                  : coast ? 'Vuela hacia la costa'
+                    : bite.nest ? 'De camino a la puesta' : bite.fed ? 'Puede buscar pareja o un lugar de puesta' : 'Busca un Blob o su cadáver'}</dd></div>}
           </>}
         </>}
         {blob && traits && <div><dt>Coste reproductivo</dt><dd>{distance.format(traits.capacity * breedingCosts[entity.sex] / 100)} puntos de energía</dd></div>}

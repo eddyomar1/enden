@@ -11,7 +11,7 @@ import type { Entity, World } from './world.ts'
 // Referencias de diseño para individuos adultos de las especies ficticias.
 export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> = {
   blob: { massKg: 0.018, lengthM: 0.08 },
-  bite: { massKg: 0.045, lengthM: 0.14 },
+  bite: { massKg: 0.009, lengthM: 0.14 },
   crawler: { massKg: 0.075, lengthM: 0.13 },
   swimmer: { massKg: 0.039, lengthM: 0.10 },
   axial: { massKg: 0.024, lengthM: 0.10 },
@@ -30,7 +30,19 @@ export const adultSize: Record<SpeciesId, { massKg: number; lengthM: number }> =
   seaflower: { massKg: 0.09, lengthM: 0.32 },
 }
 
+export function individualMassKg(world: World, entity: Entity) {
+  return sizeFactors(world, entity).massKg
+}
+
 export function individualSize(world: World, entity: Entity) {
+  if (!isBlob(entity)) return sizeFactors(world, entity)
+  const traits = blobTraits(entity)
+  const size = sizeFactors(world, entity, traits)
+  const extent = blobBodyExtent(entity.body ?? ancestralBlobBody, blobTailFraction(traits.tail))
+  return { massKg: size.massKg, lengthM: size.lengthM * extent.length }
+}
+
+function sizeFactors(world: World, entity: Entity, traits = isBlob(entity) ? blobTraits(entity) : null) {
   const adult = adultSize[entity.species]
   if (isBite(entity)) {
     if (entity.bite.stage === 'adult') return adult
@@ -43,14 +55,12 @@ export function individualSize(world: World, entity: Entity) {
     const { lengthFactor, bodyRatio } = phenotype(entity)
     return { massKg: adult.massKg * growth * lengthFactor ** 3 * (0.5 + bodyRatio), lengthM: adult.lengthM * Math.cbrt(growth) * lengthFactor }
   }
-  const traits = isBlob(entity) ? blobTraits(entity) : null
   const massFactor = growth * (0.8 + (traits?.torso ?? gene(entity, 0)) * 0.4)
   const lengthGrowth = (1 + (traits?.sizeBonus ?? 0)) * (traits?.lengthGrowth ?? 1)
   const thicknessGrowth = traits?.thicknessGrowth ?? 1
-  const bodyLength = traits ? blobBodyExtent(entity.body ?? ancestralBlobBody, blobTailFraction(traits.tail)).length : 1
   return {
     massKg: adult.massKg * massFactor * lengthGrowth ** 3 * thicknessGrowth ** 2 * (traits?.bodyMassFactor ?? 1),
-    lengthM: adult.lengthM * Math.cbrt(massFactor) * lengthGrowth * bodyLength,
+    lengthM: adult.lengthM * Math.cbrt(massFactor) * lengthGrowth,
   }
 }
 

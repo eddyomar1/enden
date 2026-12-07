@@ -12,6 +12,7 @@ import { fitCamera, primordialCamera, surfaceTexture } from './atlas.ts'
 import type { Camera, Layer } from './atlas.ts'
 import { createGlobe, globeView, pickSurface, project } from './planet.ts'
 import { elements, patchStrength, primordialPatches, soupNutrients } from '../simulation/blob.ts'
+import { polarIceExtent } from '../simulation/polar.ts'
 import { nutrientZoneColor, nutrientZoneRadius } from '../simulation/nutrients.ts'
 import { bitColor, isBite } from '../simulation/bite.ts'
 
@@ -115,7 +116,8 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
       const data = state.current
       if (!ctx || width === 0 || height === 0) return
       const previousDay = previousWorld?.day ?? -1
-      const primordialChanged = primordial && (primordialPatches.some((patch) =>
+      const primordialChanged = primordial && (polarIceExtent(previousDay) !== polarIceExtent(data.world.day)
+        || primordialPatches.some((patch) =>
         patchStrength(patch, previousDay) !== patchStrength(patch, data.world.day))
         || (previousWorld !== data.world && ((previousWorld?.nutrients.zones.length ?? 0) + data.world.nutrients.zones.length > 0)))
       if (previousLayer !== data.layer || previousCrossing !== data.world.crossingOpen || primordialChanged
@@ -493,6 +495,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
                 <li key="bite"><i className="legend-dot" style={{ backgroundColor: species.bite.color }} />Bite · adulto volador</li>,
               ] : <li key={id}><i className={`legend-dot ${species[id].kind}`} style={{ backgroundColor: species[id].color }} />{species[id].name}</li>
             ))}
+            {primordial && <li><i className="legend-dot" style={{ backgroundColor: '#cbe7ee' }} />Hielo polar estacional</li>}
             {primordial && <li><i className="legend-dot" style={{ backgroundColor: nutrientZoneColor }} />Nutrientes de descomposición</li>}
             {primordial && (Object.keys(elements) as (keyof typeof elements)[]).map((id) => (
               <li key={id}><i className="legend-dot" style={{ backgroundColor: elements[id].color }} />{elements[id].name}</li>

@@ -1,5 +1,6 @@
 import { compoundOf, moistureAt } from '../simulation/world.ts'
 import type { World } from '../simulation/world.ts'
+import { polarIceEdge, polarIceExtent } from '../simulation/polar.ts'
 import { destinationAt } from '../simulation/geography.ts'
 import { nutrientZoneColor, nutrientZoneRadius, nutrientZoneStrength } from '../simulation/nutrients.ts'
 import { elements, patchRadiusKm, patchStrength, primordialPatches } from '../simulation/blob.ts'
@@ -198,9 +199,31 @@ function getPrimordialAtlas() {
   return canvas
 }
 
+function drawPolarIce(ctx: CanvasRenderingContext2D, day: number) {
+  const extent = polarIceExtent(day)
+  for (const south of [false, true]) {
+    const pole = south ? WORLD_HEIGHT : 0
+    const direction = south ? -1 : 1
+    const gradient = ctx.createLinearGradient(0, pole, 0, pole + direction * (extent + 7))
+    gradient.addColorStop(0, '#ecf8fc')
+    gradient.addColorStop(0.72, '#cbe7ee')
+    gradient.addColorStop(1, '#91c6d6')
+    ctx.beginPath()
+    ctx.moveTo(0, pole)
+    for (let x = 0; x <= WORLD_WIDTH; x += 5) {
+      ctx.lineTo(x, pole + direction * polarIceEdge(x, extent, south))
+    }
+    ctx.lineTo(WORLD_WIDTH, pole)
+    ctx.closePath()
+    ctx.fillStyle = gradient
+    ctx.fill()
+  }
+}
+
 function drawPrimordial(ctx: CanvasRenderingContext2D, world: World, layer: Layer) {
   ctx.drawImage(getPrimordialAtlas(), 0, 0)
   const day = world.day
+  drawPolarIce(ctx, day)
   const areas = [
     ...primordialPatches.map((patch) => ({ ...patch, strength: patchStrength(patch, day),
       radius: patchRadiusKm(patch, day), color: elements[patch.element].color })),
