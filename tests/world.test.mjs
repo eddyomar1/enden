@@ -392,26 +392,26 @@ test('el archipiélago ecuatorial suma cerca de 100 km² de tierra y tiene canal
   }
 })
 
-test('La Sopa arranca con 200 Blobs en las zonas de alimento y 100 Bits en las costas', () => {
+test('La Sopa arranca con 500 Blobs en las zonas de alimento y 300 Bits en las costas', () => {
   const { world } = createLab()
   assert.equal(world.scenario, 'primordial')
   assert.equal(PRIMORDIAL_AREA_KM2, 30_000)
   assert(Math.abs(4 * Math.PI * PRIMORDIAL_RADIUS_KM ** 2 - PRIMORDIAL_AREA_KM2) < 1e-9)
   const founders = world.active.map((id) => world.entities[id]).filter((entity) => entity.species === 'blob')
-  assert.equal(founders.length, 200)
+  assert.equal(founders.length, 500)
   for (const blob of founders) {
     assert.equal(blob.physiology.tolerances.soup.value, 100)
     assert.equal(blob.physiology.tolerances.biofilm.value, 70)
   }
   const bites = Object.values(world.entities).filter((entity) => entity.species === 'bite')
-  assert.equal(bites.length, 100)
+  assert.equal(bites.length, 300)
   assert(bites.every((bite) => bite.bite.stage === 'larva' && primordialTerrainHeight(bite.x, bite.y) <= SHORELINE))
   const groups = ['female', 'male']
-  assert.deepEqual(groups.map((sex) => founders.filter((blob) => blob.sex === sex).length), [100, 100])
-  assert.deepEqual(groups.map((sex) => bites.filter((bite) => bite.sex === sex).length), [50, 50])
+  assert.deepEqual(groups.map((sex) => founders.filter((blob) => blob.sex === sex).length), [250, 250])
+  assert.deepEqual(groups.map((sex) => bites.filter((bite) => bite.sex === sex).length), [150, 150])
   const coastalCounts = primordialIslands.map((island) => bites.filter((bite) =>
     distanceKm(bite, island, PRIMORDIAL_RADIUS_KM) < 24).length)
-  assert.deepEqual(coastalCounts, [34, 33, 33])
+  assert.deepEqual(coastalCounts, [100, 100, 100])
   const coastalPoints = (seed) => Object.values(createScenario(seed, 'primordial').entities)
     .filter((entity) => entity.species === 'bite').map(({ x, y }) => ({ x, y }))
   assert.deepEqual(coastalPoints(world.seed), bites.map(({ x, y }) => ({ x, y })))

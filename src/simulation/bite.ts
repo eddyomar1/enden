@@ -40,8 +40,8 @@ type AdultBite = Bite & { bite: Adult }
 
 const flightKmPerEnergy = 5
 const flightSpeed = species.bite.movement.kmPerHour
-const maximumClutchPopulation = 100
-const founderLarvae = 100
+const maximumClutchPopulation = 360
+const founderLarvae = 300
 export const fallbackNestFraction = 0.30
 const distance = (a: Point, b: Point) => distanceKm(a, b, PRIMORDIAL_RADIUS_KM)
 const antipodeKm = Math.PI * PRIMORDIAL_RADIUS_KM
