@@ -3,7 +3,7 @@ import type { World } from '../simulation/world.ts'
 import { polarIceEdge, polarIceExtent } from '../simulation/polar.ts'
 import { destinationAt } from '../simulation/geography.ts'
 import { nutrientZoneColor, nutrientZoneRadius, nutrientZoneStrength } from '../simulation/nutrients.ts'
-import { elements, patchRadiusKm, patchStrength, primordialPatches } from '../simulation/blob.ts'
+import { elements, initialPatchAt, patchRadiusKm, patchStrength, primordialPatches } from '../simulation/blob.ts'
 import {
   crossing, crossingY, foundingRegion, longitudeDelta, PRIMORDIAL_RADIUS_KM, primordialTerrainHeight, SHORELINE, soupRegion, terrainHeight, WORLD_HEIGHT, WORLD_WIDTH, zoneAt,
 } from '../simulation/terrain.ts'
@@ -225,7 +225,7 @@ function drawPrimordial(ctx: CanvasRenderingContext2D, world: World, layer: Laye
   const day = world.day
   drawPolarIce(ctx, day)
   const areas = [
-    ...primordialPatches.map((patch) => ({ ...patch, strength: patchStrength(patch, day),
+    ...primordialPatches.map((patch) => ({ ...initialPatchAt(patch, day, world.seed), strength: patchStrength(patch, day),
       radius: patchRadiusKm(patch, day), color: elements[patch.element].color })),
     ...world.nutrients.zones.map((zone) => ({ ...zone, strength: nutrientZoneStrength(zone, day),
       radius: nutrientZoneRadius(zone, day), color: nutrientZoneColor })),

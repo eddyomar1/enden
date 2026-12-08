@@ -203,6 +203,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
             <div><dt>Ritmo en movimiento</dt><dd>{distance.format(travel.kmPerHour)} km/h</dd></div>
             <div><dt>Alcance diario estimado</dt><dd>{distance.format(travel.kmPerDay)} km</dd></div>
             <div><dt>Último día simulado</dt><dd>{distance.format(entity.traveledTodayKm)} km</dd></div>
+            {blob && <div><dt>Deriva pasiva</dt><dd>{distance.format(entity.driftedTodayKm ?? 0)} km</dd></div>}
             <div><dt>Recorrido registrado</dt><dd>{distance.format(entity.traveledTotalKm)} km</dd></div>
           </>
         ) : entity.kind === 'flora' && <div><dt>Alcance habitual de dispersión</dt><dd>{distance.format(offspringDispersalKm(entity))} km</dd></div>}
@@ -475,7 +476,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
           <div className="specimen-title">
             <div>
               <h3>{displayName(world, entity)}</h3>
-              <p>{organismRole(entity)} <span>·</span> {entity.kind === 'fauna' && <>{sexLabels[entity.sex]} <span>·</span> </>}{isBlob(entity) ? blobRegion(entity) : zones[entity.zone].name}</p>
+              <p>{organismRole(entity)} <span>·</span> {entity.kind === 'fauna' && <>{sexLabels[entity.sex]} <span>·</span> </>}{isBlob(entity) ? blobRegion(entity, world.day, world.seed) : zones[entity.zone].name}</p>
             </div>
             <div className="inspector-nav"><button className="icon-button" aria-label="Seguir organismo" title="Seguir organismo" aria-pressed={following} disabled={entity.died !== null} onClick={() => onFollow(entity)}><LocateFixed size={16} /></button><button className="icon-button frame-organism" aria-label="Localizar organismo en el mapa" title="Localizar organismo en el mapa" disabled={entity.died !== null && !corpse} onClick={() => onFocus(entity)}><Focus size={19} /></button></div>
           </div>

@@ -2,7 +2,7 @@ import { FlaskConical, Layers, Minus, Plus, RotateCw, Ruler, Scan, Waves } from 
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, KeyboardEvent } from 'react'
 import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
-import { clamp, equatorialArchipelago, foundingRegion, longitudeDelta, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, primordialIslands, soupRegion, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
+import { clamp, equatorialArchipelago, foundingRegion, longitudeDelta, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, primordialIslands, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
 import type { Habitat, Point } from '../simulation/terrain.ts'
 import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
 import { phenotype } from '../simulation/evolution.ts'
@@ -11,7 +11,7 @@ import type { World } from '../simulation/world.ts'
 import { fitCamera, primordialCamera, surfaceTexture } from './atlas.ts'
 import type { Camera, Layer } from './atlas.ts'
 import { createGlobe, globeView, pickSurface, project } from './planet.ts'
-import { elements, patchStrength, primordialPatches, soupNutrients } from '../simulation/blob.ts'
+import { elements, initialPatchAt, patchStrength, primordialPatches, soupNutrients } from '../simulation/blob.ts'
 import { polarIceExtent } from '../simulation/polar.ts'
 import { nutrientZoneColor, nutrientZoneRadius } from '../simulation/nutrients.ts'
 import { bitColor, isBite } from '../simulation/bite.ts'
@@ -34,7 +34,6 @@ const labels = [
 const foundingBoundary = Array.from({ length: 73 }, (_, index) => (
   destinationAt(foundingRegion, index / 72 * 2 * Math.PI, foundingRegion.radiusKm)
 ))
-const primordialLabels = primordialPatches.flatMap((patch) => patch.label ? [{ ...patch, name: patch.label.toUpperCase() }] : [])
 const primordialLandmarks = [...primordialIslands, equatorialArchipelago]
 
 type Props = {
@@ -132,6 +131,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
       if (!ctx || contextUnavailable || width === 0 || height === 0) return
       const previousDay = previousWorld?.day ?? -1
       const primordialChanged = primordial && (polarIceExtent(previousDay) !== polarIceExtent(data.world.day)
+        || (previousDay !== data.world.day && primordialPatches.some((patch) => patchStrength(patch, data.world.day) > 0))
         || primordialPatches.some((patch) =>
         patchStrength(patch, previousDay) !== patchStrength(patch, data.world.day))
         || (previousWorld !== data.world && ((previousWorld?.nutrients.zones.length ?? 0) + data.world.nutrients.zones.length > 0)))
@@ -300,8 +300,9 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
         nextMarkers.push({ ...screen, position: group.position, radius })
       }
       if (currentCamera.current.scale < (primordial ? 10 : 5)) {
-        const visibleLabels = primordial ? primordialLabels.filter((patch) =>
-          (patch.element === 'soup' || patchStrength(patch, data.world.day) > 0)
+        const visibleLabels = primordial ? primordialPatches.flatMap((patch) => patch.label
+          ? [{ ...initialPatchAt(patch, data.world.day, data.world.seed), name: patch.label.toUpperCase() }] : []).filter((patch) =>
+          patchStrength(patch, data.world.day) > 0
           && (patch.element !== 'biofilm' || currentCamera.current.scale >= 3)) : labels
         const zoneLabels = primordial && currentCamera.current.scale >= 3
           ? data.world.nutrients.zones.filter((zone) => nutrientZoneRadius(zone, data.world.day) >= 1)
@@ -454,7 +455,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
       <div className="planet-heading">
         <h1>{primordial ? 'Enden 1.5' : 'Planeta Enden'}</h1><span>{area} km² · Radio {radius.toFixed(1).replace('.', ',')} km</span>
         {primordial && (
-          <button className="soup-status" type="button" onClick={() => onCamera({ center: soupRegion, scale: 8 })}>
+          <button className="soup-status" type="button" onClick={() => onCamera({ center: initialPatchAt(primordialPatches[0], world.day, world.seed), scale: 8 })}>
             <i aria-hidden="true" /> Sopa · {reserves ? `${reserves} % de nutrientes` : 'Sin nutrientes'}
           </button>
         )}
@@ -475,7 +476,8 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
               onCamera({ center: equatorialArchipelago, scale: 1.75 })
               return
             }
-            const patch = primordialPatches.find((item) => item.label === event.target.value)
+            const basePatch = primordialPatches.find((item) => item.label === event.target.value)
+            const patch = (basePatch ? initialPatchAt(basePatch, world.day, world.seed) : undefined)
               ?? primordialIslands.find((island) => island.name === event.target.value)
               ?? world.nutrients.zones.find((zone) => `nutrientes-${zone.id}` === event.target.value)
             if (patch) onCamera({ center: patch, scale: 8 })
@@ -491,7 +493,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
           <option value="" disabled>Ir a una región</option>
           {primordial && primordialLandmarks.map(({ name }) => <option key={name} value={name}>{name}</option>)}
           {primordial && world.nutrients.zones.map((zone) => <option key={zone.id} value={`nutrientes-${zone.id}`}>Zona de nutrientes {zone.id}</option>)}
-          {primordial ? primordialPatches.filter((patch) => patch.label && (patch.element === 'soup' || patchStrength(patch, world.day) > 0))
+          {primordial ? primordialPatches.filter((patch) => patch.label && patchStrength(patch, world.day) > 0)
             .map((patch) => <option key={patch.label} value={patch.label}>{patch.label}</option>) : <>
             <option value="origin">Costa de Bruma · Origen</option><option value="valley">Isla de Bruma</option>
             <option value="island">Isla del Junco</option><option value="nacre">Isla de Nácar</option>

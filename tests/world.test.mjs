@@ -425,9 +425,11 @@ test('La Sopa arranca con 500 a 1500 Blobs y 300 Bits en las costas', () => {
   assert.deepEqual(model.connectors.map((entry) => entry.tissue), ['joint', 'ligament'])
   assert.notDeepEqual(model.bones[1].points, buildAnatomy(founders[0], 8, 1).bones[1].points)
   const firstDay = advanceWorld(world, 1)
+  assert(founders.some((founder) => (firstDay.entities[founder.id].driftedTodayKm ?? 0) > 0))
   for (const founder of founders) {
     const moved = firstDay.entities[founder.id]
-    assert(Math.abs(distanceKm(founder, moved, PRIMORDIAL_RADIUS_KM) - moved.traveledTodayKm) < 1e-8)
+    assert(distanceKm(founder, moved, PRIMORDIAL_RADIUS_KM) <= moved.traveledTodayKm + (moved.driftedTodayKm ?? 0) + 1e-8)
+    assert((moved.driftedTodayKm ?? 0) <= 5.5)
   }
   assert(soupNutrients(99) > 0)
   assert.equal(soupNutrients(100), 0)

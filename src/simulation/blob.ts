@@ -1,6 +1,6 @@
 import { stats } from './vitals.ts'
 import type { VitalBody } from './vitals.ts'
-import { distanceKm } from './geography.ts'
+import { destinationAt, distanceKm } from './geography.ts'
 import { nutrientFadeDays } from './nutrients.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
@@ -38,6 +38,23 @@ export const primordialPatches: readonly Patch[] = [
   { x: 795, y: 380, radiusKm: 22, element: 'biofilm', label: 'Banco lejano oriental', endDay: 200 },
   { x: 188, y: 164, radiusKm: 18, element: 'biofilm', label: 'Banco lejano occidental', endDay: 300 },
 ]
+
+function patchHash(seed: number, patch: Patch, salt: number) {
+  let hash = Math.imul((seed ^ Math.imul(patch.x, 73856093) ^ Math.imul(patch.y, 19349663) ^ salt) | 0, 0x85ebca6b)
+  hash = Math.imul(hash ^ (hash >>> 16), 0xc2b2ae35)
+  return ((hash ^ (hash >>> 13)) >>> 0) / 4294967296
+}
+
+export function initialPatchMotion(patch: Patch, seed: number) {
+  return { kmPerDay: 0.5 + 4.5 * patchHash(seed, patch, 0x51f15e),
+    bearing: 2 * Math.PI * patchHash(seed, patch, 0x75a2d3) }
+}
+
+export function initialPatchAt(patch: Patch, day: number, seed: number): Patch {
+  if (day <= 0) return patch
+  const motion = initialPatchMotion(patch, seed)
+  return { ...patch, ...destinationAt(patch, motion.bearing, motion.kmPerDay * day, PRIMORDIAL_RADIUS_KM) }
+}
 
 export type Tolerance = { value: number; days: number; lastDay: number | null; lastDamage: number }
 export type Physiology = { seed: number; tolerances: Partial<Record<ElementId, Tolerance>> }
@@ -110,8 +127,11 @@ export function patchRadiusKm(patch: Patch, day: number) {
   return patch.radiusKm * Math.sqrt(patchStrength(patch, day))
 }
 
-export function blobRegion(point: Point) {
-  return distanceKm(point, soupRegion, PRIMORDIAL_RADIUS_KM) <= soupRegion.radiusKm ? 'Sopa' : 'Océano primordial'
+export function blobRegion(point: Point, day = 0, seed = 0) {
+  const soup = primordialPatches[0]
+  return patchStrength(soup, day) > 0
+    && distanceKm(point, initialPatchAt(soup, day, seed), PRIMORDIAL_RADIUS_KM) <= patchRadiusKm(soup, day)
+    ? 'Sopa' : 'Océano primordial'
 }
 
 export function createPhysiology(seed: number, id: number, founder = false): Physiology {

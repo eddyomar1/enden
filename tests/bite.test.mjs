@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advanceWorld, createWorld } from '../.test-build/world.js'
 import { biteTraits, maxClutchSize } from '../.test-build/bite.js'
-import { patchRadiusKm, patchStrength, primordialPatches } from '../.test-build/blob.js'
+import { blobRegion, initialPatchAt, initialPatchMotion, patchRadiusKm, patchStrength, primordialPatches } from '../.test-build/blob.js'
 import { destinationAt, distanceKm } from '../.test-build/geography.js'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
 
@@ -169,4 +169,20 @@ test('las tres fuentes iniciales desaparecen en los días 100, 200 y 300', () =>
     assert(patchRadiusKm(bank, bank.endDay - 1) < patchRadiusKm(bank, bank.endDay - 50))
     assert.equal(patchStrength(bank, bank.endDay), 0)
   }
+})
+
+test('cada fuente inicial se desplaza entre 0,5 y 5 km al día con trayectoria fija por semilla', () => {
+  for (const patch of primordialPatches) {
+    const motion = initialPatchMotion(patch, 42061)
+    assert(motion.kmPerDay >= 0.5 && motion.kmPerDay <= 5)
+    assert.equal(initialPatchAt(patch, 0, 42061), patch)
+    const first = initialPatchAt(patch, 1, 42061)
+    const second = initialPatchAt(patch, 2, 42061)
+    assert(Math.abs(distanceKm(patch, first, PRIMORDIAL_RADIUS_KM) - motion.kmPerDay) < 1e-8)
+    assert(Math.abs(distanceKm(first, second, PRIMORDIAL_RADIUS_KM) - motion.kmPerDay) < 1e-8)
+    assert.deepEqual(first, initialPatchAt(patch, 1, 42061))
+  }
+  assert.notDeepEqual(initialPatchAt(primordialPatches[0], 1, 42061), initialPatchAt(primordialPatches[0], 1, 42062))
+  assert.equal(blobRegion(initialPatchAt(primordialPatches[0], 50, 42061), 50, 42061), 'Sopa')
+  assert.equal(blobRegion(initialPatchAt(primordialPatches[0], 100, 42061), 100, 42061), 'Océano primordial')
 })

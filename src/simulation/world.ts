@@ -5,7 +5,7 @@ import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, 
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobPopulationLimit, maxBlobFounders, minBlobFounders, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobPopulationLimit, maxBlobFounders, minBlobFounders, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, initialPatchAt, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Patch, Physiology } from './blob.ts'
 import { ancestralBlobBody, blobBodyPerformance, bodyChangeLabels, crossBlobBodies, mutateBlobBody } from './blobBody.ts'
 import { advanceNutrientCycle, createNutrientCycle, nutrientZoneRadius, nutrientZoneStrength, recordDecomposition, spendNutrients } from './nutrients.ts'
@@ -64,6 +64,7 @@ export type Animal = Organism & {
   nutrientDays?: number
   nutrientZoneId?: number
   nutrientGrowthCycles?: number
+  driftedTodayKm?: number
   lastEncounter?: BlobEncounter
   territoryCenter?: Point
   gestation?: { due: number; father: number; offspring: Birth[] }
@@ -1225,6 +1226,30 @@ function advancePrimordial(world: World) {
       bites.push(bite)
     }
   }
+  for (const blob of blobs) {
+    blob.driftedTodayKm = 0
+    if (corpses.some(({ id, reservedBy }) => reservedBy === undefined
+      && world.entities[id] && latitudeSeparationKm(blob, world.entities[id], PRIMORDIAL_RADIUS_KM) < 0.1
+      && distanceKm(blob, world.entities[id], PRIMORDIAL_RADIUS_KM) < 0.1)) continue
+    let carriedBy: (typeof primordialPatches)[number] | undefined
+    let nearest = Infinity
+    for (const patch of primordialPatches) {
+      if (patchStrength(patch, world.day) <= 0) continue
+      const previous = initialPatchAt(patch, world.day - 1, world.seed)
+      const separation = distanceKm(blob, previous, PRIMORDIAL_RADIUS_KM)
+      if (separation > patchRadiusKm(patch, world.day - 1) || separation >= nearest) continue
+      nearest = separation
+      carriedBy = patch
+    }
+    if (!carriedBy) continue
+    const previous = initialPatchAt(carriedBy, world.day - 1, world.seed)
+    const current = initialPatchAt(carriedBy, world.day, world.seed)
+    const moved = destinationAt(current, bearingTo(previous, blob), nearest, PRIMORDIAL_RADIUS_KM)
+    if (primordialTerrainHeight(moved.x, moved.y) > SHORELINE) continue
+    blob.driftedTodayKm = distanceKm(blob, moved, PRIMORDIAL_RADIUS_KM)
+    blob.x = moved.x
+    blob.y = moved.y
+  }
   advanceBits(world, bites)
   const aquaticPrey = bites.filter((bite) => bite.died === null
     && (bite.bite.stage === 'larva' || isCoastalBite(bite, world.day)))
@@ -1234,8 +1259,9 @@ function advancePrimordial(world: World) {
     const strength = patchStrength(patch, world.day)
     if (strength <= 0) continue
     const radiusKm = patchRadiusKm(patch, world.day)
-    const crowd = patch.refuge ? blobs.filter((blob) => distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= radiusKm).length : 0
-    patches.push({ ...patch, radiusKm, strength: strength / (1 + crowd / 24) })
+    const position = initialPatchAt(patch, world.day, world.seed)
+    const crowd = patch.refuge ? blobs.filter((blob) => distanceKm(blob, position, PRIMORDIAL_RADIUS_KM) <= radiusKm).length : 0
+    patches.push({ ...position, radiusKm, strength: strength / (1 + crowd / 24) })
   }
   const hasNutrients = patches.some((patch) => !patch.refuge && elements[patch.element].food > 0)
   const nutrientLookup: NutrientLookup = new Map(world.nutrients.zones.map((zone) => [zone.id, zone]))
