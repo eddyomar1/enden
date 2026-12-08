@@ -925,8 +925,9 @@ function blobContact(blobby: BlobAnimal, element: ElementId, day: number, streng
   injure(blobby, contact.damage)
 }
 
-function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], capacity: number, inTerritory: (point: Point) => boolean, range: number) {
-  if (blob.energy >= capacity * 0.91) return
+function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], inTerritory: (point: Point) => boolean, range: number) {
+  // Blobs only approach carrion while hunger is below the 50% threshold.
+  if ((blob.vitals?.hunger ?? 0) >= 0.5) return
   let nearest: Entity | undefined
   let closest = range
   for (const { id } of corpses) {
@@ -968,6 +969,9 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
   blob.energy = Math.min(traits.capacity, blob.energy + gained) - meal.damage
   injure(blob, meal.damage)
   updateVitals(blob, gained / 60, 0.2, 0)
+  if (body.species === 'blob' && blob.vitals && blob.vitals.health > 0) {
+    blob.vitals = { ...blob.vitals, health: Math.min(maxHealth(blob), blob.vitals.health + gained) }
+  }
   const eaters = [...corpse.eaters, blob.id]
   const depleted = eaters.length >= corpseMeals
   if (depleted) {
@@ -976,7 +980,7 @@ function eatCorpse(world: World, blob: BlobAnimal, body: Entity, traits: ReturnT
   }
   else world.corpses[body.id] = { ...corpse, eaters }
   const damage = Math.round(meal.damage * 100) / 100
-  log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${Math.round(gained * 100) / 100} de energía y recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
+  log(world, 'interacción', `${entityLabel(blob)} comió del cadáver ${entityLabel(body)}. Ganó ${Math.round(gained * 100) / 100} de energía${body.species === 'blob' ? ` y recuperó hasta ${Math.round(gained * 100) / 100} de vida` : ''}; recibió ${damage} de daño.${depleted ? ' El cadáver se agotó.' : ''}`, undefined, blob.id)
 }
 
 function findAquaticPrey(blob: BlobAnimal, prey: Bite[], inTerritory: (point: Point) => boolean, range: number) {
@@ -1012,8 +1016,20 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const center = blob.territoryCenter
   const inTerritory = (point: Point) => !center || distanceKm(center, point, PRIMORDIAL_RADIUS_KM) <= traits.territoryKm
   let hunting = (blob.energy < traits.capacity * 0.91 || (blob.vitals?.hunger ?? 0) > 0.75) ? findAquaticPrey(blob, aquaticPrey, inTerritory, senses(blob, hasNutrients ? 4.5 : 12).vision) : undefined
-  let scavenging = hunting ? undefined : findCorpse(world, blob, corpses, traits.capacity, inTerritory, senses(blob, hasNutrients ? 2.2 : 5).smell)
+  let scavenging = (blob.vitals?.hunger ?? 0) < 0.5
+    ? findCorpse(world, blob, corpses, inTerritory, senses(blob, hasNutrients ? 2.2 : 5).smell) : undefined
   const perceptionKm = 3 + 9 * stats(blob).intuition * stats(blob).vision
+  let corpseToAvoid: Entity | undefined
+  let corpseDistance = senses(blob, hasNutrients ? 2.2 : 5).smell
+  if ((blob.vitals?.hunger ?? 0) >= 0.5) {
+    for (const { id } of corpses) {
+      const food = world.corpses[id]
+      const body = world.entities[id]
+      if (!food || food.reservedBy !== undefined || !body || latitudeSeparationKm(blob, body, PRIMORDIAL_RADIUS_KM) >= corpseDistance) continue
+      const separation = distanceKm(blob, body, PRIMORDIAL_RADIUS_KM)
+      if (separation < corpseDistance) { corpseToAvoid = body; corpseDistance = separation }
+    }
+  }
   let nearestBite: Bite | undefined
   let biteDistance = perceptionKm
   for (const bite of adultBites) {
@@ -1050,7 +1066,9 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const escapeBudget = budget + (nearestBite ? traits.jumpRangeKm : 0)
   const escape = nearestBite && (!target || distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) < 0.5)
     ? destinationAt(blob, bearingTo(nearestBite, blob), Math.min(escapeBudget, perceptionKm), PRIMORDIAL_RADIUS_KM) : undefined
-  const destination = escape ?? (!nearestBite ? hunting?.target ?? scavenging?.body : undefined) ?? (direct ? target : undefined)
+  const corpseRetreat = corpseToAvoid ? destinationAt(blob, bearingTo(blob, corpseToAvoid) + Math.PI,
+    Math.min(budget, corpseDistance + 0.5), PRIMORDIAL_RADIUS_KM) : undefined
+  const destination = escape ?? (!nearestBite ? corpseRetreat ?? hunting?.target ?? scavenging?.body : undefined) ?? (direct ? target : undefined)
   let heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
   const foodDistance = hunting?.separation ?? scavenging?.separation
   let travel = !nearestBite && foodDistance !== undefined ? Math.min(budget, foodDistance)
@@ -1134,7 +1152,7 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
       log(world, 'ambiente', `Se agotó la zona de nutrientes ${source}.`)
     } else if (updated) nutrientLookup.set(source, updated)
   }
-  if (scavenging) eatCorpse(world, blob, scavenging.body, traits)
+  if (scavenging && distanceKm(blob, scavenging.body, PRIMORDIAL_RADIUS_KM) <= 0.065) eatCorpse(world, blob, scavenging.body, traits)
   if (!nearestBite && hunting && distanceKm(blob, hunting.target, PRIMORDIAL_RADIUS_KM) <= 0.065 * stats(hunting.target).size) {
     const prey = hunting.target
     const larva = prey.bite.stage === 'larva'
