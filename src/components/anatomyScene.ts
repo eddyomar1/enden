@@ -71,6 +71,18 @@ export function renderAnatomy(ctx: CanvasRenderingContext2D, anatomy: Anatomy, o
         } })
       }
     }
+    for (const membrane of anatomy.membranes ?? []) {
+      const points = membrane.points.map(project)
+      surface.push({ depth: depthOf(points), draw: () => {
+        path(ctx, points)
+        ctx.closePath()
+        ctx.fillStyle = membrane.kind === 'ala' ? 'rgba(163, 227, 205, 0.72)' : 'rgba(117, 201, 184, 0.72)'
+        ctx.fill()
+        ctx.strokeStyle = '#426d62'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      } })
+    }
     for (const { bone, points } of projected) {
       if (bone.skinRadius === undefined && (bone.region !== 'limbs' || bone.tissue || bone.id.endsWith('girdle'))) continue
       const diameter = bone.skinRadius === undefined ? bone.radius * 4 : bone.skinRadius * 2

@@ -185,6 +185,9 @@ export function AnatomyViewer({ world, animal }: { world: World; animal: Anatomi
             {comparisonSwim && <dd>{relative?.label} · {decimal.format(comparisonSwim.swimFactor)}×</dd>}</div>
           <div><dt>Energía por kilómetro</dt><dd>{decimal.format(swim.energyPerKm)} puntos</dd>
             {comparisonSwim && <dd>{relative?.label} · {decimal.format(comparisonSwim.energyPerKm)} puntos</dd>}</div>
+          <div><dt>Movimiento terrestre</dt><dd>{swim.canWalk ? `Sí · salto ${decimal.format(swim.jumpRangeKm * 1000)} m` : 'Sin apoyo suficiente'}</dd></div>
+          <div><dt>Vuelo</dt><dd>{swim.canFly ? 'Sí · alas funcionales' : 'Sin alas funcionales'}</dd></div>
+          <div><dt>Aletas · aguijones</dt><dd>{decimal.format(swim.appendages.fins)} · {decimal.format(swim.appendages.spikes)}</dd></div>
         </>}
       </dl>
       {blob && animal.bodyChange && <p className="field-hint"><strong>Mutación en este individuo</strong> · {bodyChangeLabels[animal.bodyChange.kind]} · {animal.bodyChange.part}</p>}

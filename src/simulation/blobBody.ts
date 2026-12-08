@@ -9,6 +9,9 @@ export type BodySegment = {
   yaw: number
   pitch: number
   flexibility: number
+  membrane?: number
+  support?: number
+  point?: number
 }
 
 export type BodyMuscle = {
@@ -27,7 +30,7 @@ export type BlobBody = {
 }
 
 export type BodyChange = {
-  kind: 'split' | 'duplicate' | 'move' | 'remove' | 'shape' | 'muscle-add' | 'muscle-remove' | 'muscle-tune'
+  kind: 'split' | 'duplicate' | 'move' | 'remove' | 'shape' | 'specialize' | 'muscle-add' | 'muscle-remove' | 'muscle-tune'
   part: string
 }
 
@@ -40,6 +43,48 @@ export const ancestralBlobBody: BlobBody = {
 
 export const maxBodySegments = 12
 export const maxBodyMuscles = 24
+
+export type AppendageCapabilities = { fins: number; legs: number; wings: number; spikes: number;
+  canWalk: boolean; canFly: boolean; jumpRangeKm: number }
+
+const appendageCache = new WeakMap<BlobBody, AppendageCapabilities>()
+export function appendageCapabilities(body: BlobBody): AppendageCapabilities {
+  const cached = appendageCache.get(body)
+  if (cached) return cached
+  let fins = 0
+  let spikes = 0
+  const legs = [0, 0]
+  const wings = [0, 0]
+  for (const segment of body.segments) {
+    if (segment.id === 'rudder') continue
+    const muscle = body.muscles.filter((entry) => entry.segment === segment.id)
+      .reduce((sum, entry) => sum + entry.strength, 0)
+    const actuation = Math.min(1.5, muscle / 1.2)
+    const lateral = Math.abs(Math.sin(segment.yaw))
+    const membrane = segment.membrane ?? 0
+    const support = segment.support ?? 0
+    const side = segment.yaw < 0 ? 0 : 1
+    fins += membrane * segment.flexibility * (0.4 + actuation) * lateral * segment.length
+    legs[side] += support * (1 - membrane * 0.5) * (0.4 + actuation)
+      * (segment.pitch < 0 ? 1 : 0.35) * segment.length
+    wings[side] += membrane * (0.3 + support * 0.7) * (0.4 + actuation)
+      * lateral * Math.max(0, segment.pitch + 0.5) * segment.length
+    spikes += (segment.point ?? 0) * support * segment.length * (0.3 + actuation)
+  }
+  const result = { fins, legs: legs[0] + legs[1], wings: 2 * Math.min(...wings), spikes,
+    canWalk: Math.min(...legs) >= 0.22, canFly: Math.min(...wings) >= 0.18,
+    jumpRangeKm: Math.min(...legs) >= 0.22 ? 0.03 + 0.12 * Math.min(1, legs[0] + legs[1]) : 0 }
+  appendageCache.set(body, result)
+  return result
+}
+
+export function appendageRole(segment: BodySegment) {
+  if ((segment.point ?? 0) >= 0.6 && (segment.support ?? 0) >= 0.3) return 'aguijón'
+  if ((segment.membrane ?? 0) >= 0.5 && (segment.support ?? 0) >= 0.3 && segment.pitch > 0.05) return 'ala'
+  if ((segment.support ?? 0) >= 0.5 && segment.pitch < 0) return 'pierna'
+  if ((segment.membrane ?? 0) >= 0.35) return 'aleta'
+  return 'extremidad'
+}
 
 const tau = Math.PI * 2
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
@@ -104,6 +149,7 @@ export function mutateBlobBody(body: BlobBody, random: () => number, newId: () =
   const operations: BodyChange['kind'][] = ['shape']
   if (body.segments.length < maxBodySegments) operations.push('duplicate', 'split', 'split')
   if (movable.length) operations.push('move', 'remove')
+  if (movable.length) operations.push('specialize', 'specialize')
   if (body.muscles.length < maxBodyMuscles) operations.push('muscle-add', 'muscle-add')
   if (body.muscles.length) operations.push('muscle-tune', 'muscle-remove')
   const kind = pick(operations, random)
@@ -111,7 +157,13 @@ export function mutateBlobBody(body: BlobBody, random: () => number, newId: () =
   let muscles = body.muscles
   let part: string
 
-  if (kind === 'muscle-add') {
+  if (kind === 'specialize') {
+    const segment = pick(movable, random)
+    part = segment.id
+    const trait = pick(['membrane', 'support', 'point'] as const, random)
+    segments = segments.map((entry) => entry.id === part
+      ? { ...entry, [trait]: clamp((entry[trait] ?? 0) + (random() - 0.15) * 0.6, 0, 1) } : entry)
+  } else if (kind === 'muscle-add') {
     const segment = pick(segments, random)
     part = newId()
     muscles = [...muscles, { id: part, segment: segment.id, from: 0.2 + random() * 0.65,
@@ -160,7 +212,10 @@ export function mutateBlobBody(body: BlobBody, random: () => number, newId: () =
       const parent = pick([null, ...segments.map((segment) => segment.id)], random)
       segments = [...segments, { ...target, id: part, parent, anchor: random(),
         length: target.length * (0.5 + random() * 0.4), yaw: (random() < 0.5 ? -1 : 1) * (0.3 + random() * 1.4),
-        pitch: (random() - 0.5) * 0.8 }]
+        pitch: (random() - 0.5) * 0.8,
+        membrane: clamp((target.membrane ?? 0) + random() * 0.65, 0, 1),
+        support: clamp((target.support ?? 0) + random() * 0.65, 0, 1),
+        point: clamp((target.point ?? 0) + random() * 0.65, 0, 1) }]
       const actuator = muscles.find((muscle) => muscle.segment === target.id)
       if (actuator && muscles.length < maxBodyMuscles) {
         muscles = [...muscles, { ...actuator, id: newId(), segment: part, phase: (actuator.phase + random() * tau) % tau }]
@@ -257,8 +312,12 @@ function measureCycle(body: BlobBody) {
     }
     previous = next
   }
-  const drag = body.segments.reduce((sum, segment) => sum + segment.radius * segment.length, 0)
-  const tissue = body.segments.reduce((sum, segment) => sum + segment.radius ** 2 * segment.length, 0)
+  const drag = body.segments.reduce((sum, segment) => sum + segment.radius * segment.length
+    + (segment.membrane ?? 0) * segment.length ** 2 * 0.05, 0)
+  const tissue = body.segments.reduce((sum, segment) => sum + segment.radius ** 2 * segment.length
+    + (segment.membrane ?? 0) * segment.length ** 2 * 0.004
+    + (segment.support ?? 0) * segment.length * 0.004
+    + (segment.point ?? 0) * segment.length * 0.001, 0)
     + body.muscles.reduce((sum, muscle) => sum + 0.0016 * muscle.strength, 0)
   return { drive, effort, drag, tissue }
 }
@@ -291,6 +350,7 @@ export const bodyChangeLabels: Record<BodyChange['kind'], string> = {
   move: 'Cambio de unión de un segmento',
   remove: 'Pérdida de un segmento',
   shape: 'Cambio de forma de un segmento',
+  specialize: 'Cambio de superficie, apoyo o punta de una extremidad',
   'muscle-add': 'Aparición de un músculo',
   'muscle-remove': 'Pérdida de un músculo',
   'muscle-tune': 'Cambio de anclaje y activación muscular',

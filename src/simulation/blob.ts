@@ -5,7 +5,7 @@ import { nutrientFadeDays } from './nutrients.ts'
 import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
 import type { BlobAnimal } from './world.ts'
-import { ancestralBlobBody, blobBodyPerformance } from './blobBody.ts'
+import { ancestralBlobBody, appendageCapabilities, blobBodyPerformance } from './blobBody.ts'
 
 export type BlobMode = 'female' | 'male' | 'asexual'
 export const minBlobFounders = 500
@@ -78,6 +78,7 @@ export function blobTraits(blob: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerfo
   const widthGrowth = Math.log(Math.max(1, widthGene))
   const tailGrowth = Math.log(Math.max(1, tailGene))
   const performance = bodyPerformance ?? blobBodyPerformance(body)
+  const appendages = appendageCapabilities(body)
   const nutrientVolume = 1.0025 ** (blob.nutrientGrowthCycles ?? 0)
   return {
     torso,
@@ -88,18 +89,27 @@ export function blobTraits(blob: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerfo
     nutrientVolume,
     volumeSpeedFactor: 1 / Math.sqrt(nutrientVolume),
     energyPerKm: generation === 1 ? 0.5 : 2 * (1 - 0.30 * tail) * performance.energy,
-    swimFactor: performance.speed,
+    swimFactor: performance.speed * (1 + Math.min(0.5, appendages.fins * 0.18)),
+    canWalk: appendages.canWalk,
+    canFly: appendages.canFly && appendages.wings / Math.max(0.5, performance.mass) >= 0.18,
+    walkFactor: 0.45 + Math.min(2, appendages.legs),
+    flightFactor: 1 + Math.min(6, appendages.wings * 3),
+    jumpRangeKm: appendages.jumpRangeKm,
+    walkEnergyPerKm: 2.5 + performance.energy,
+    flightEnergyPerKm: 5 + 2 * performance.energy,
+    appendages,
     bodyMassFactor: performance.mass,
     muscle,
     musclePoints: rawMuscle * musclePointsPerAllele,
     attackChance: 0.08 * muscle ** 2,
-    attackDamage: 12 * muscleGrowth / nutrientVolume,
+    attackDamage: (12 * muscleGrowth + 4 * appendages.spikes) / nutrientVolume,
     territoryKm: Math.min(Math.PI * PRIMORDIAL_RADIUS_KM, 30 + 270 * (1 - muscle) ** 2),
     resistance: 0.20 * muscle,
-    biteCounterChance: 0.25 * muscle,
-    biteCounterDamage: 12 * muscleGrowth / nutrientVolume,
+    biteCounterChance: Math.min(1, 0.25 * muscle + 0.08 * appendages.spikes),
+    biteCounterDamage: (12 * muscleGrowth + 8 * appendages.spikes) / nutrientVolume,
     mutationFactor: nutrientVolume,
-    biteEscapeChance: 1 - (1 - 0.30 * muscle) * (1 - 0.35 * tail),
+    biteEscapeChance: 1 - (1 - 0.30 * muscle) * (1 - 0.35 * tail)
+      * (1 - Math.min(0.45, appendages.jumpRangeKm * 2)),
     sizeBonus: 0.0025 * muscleGrowth,
     maintenance: 3.1 + 1.35 * torso + 0.60 * muscleGrowth + 0.8 * widthGrowth + performance.maintenance,
   }

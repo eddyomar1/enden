@@ -200,11 +200,17 @@ export function mobility(world: World, animal: Animal) {
   const condition = clamp(animal.energy / 65, 0.28, 1) * (1 - Math.max(0, needs - 0.75) * 0.5)
   const traits = isBlob(animal) ? blobTraits(animal) : null
   const flexion = traits ? 0.75 + gene(animal, 3) * 0.5 : 1
+  const onPrimordialLand = traits && world.scenario === 'primordial'
+    && primordialTerrainHeight(animal.x, animal.y) > SHORELINE
+  const movementFactor = traits ? traits.canFly ? traits.flightFactor
+    : onPrimordialLand ? traits.canWalk ? traits.walkFactor : 0 : traits.swimFactor : 1
+  const movementCost = traits ? traits.canFly ? traits.flightEnergyPerKm
+    : onPrimordialLand ? traits.walkEnergyPerKm : traits.energyPerKm : 1
   const speed = definition.movement.kmPerHour * (0.65 + 0.7 * (traits?.tail ?? gene(animal, 1)))
-    * stats(animal).speed * growth * condition * flexion * (traits?.swimFactor ?? 1) * (traits?.volumeSpeedFactor ?? 1)
+    * stats(animal).speed * growth * condition * flexion * movementFactor * (traits?.volumeSpeedFactor ?? 1)
   const hours = definition.movement.hoursPerDay * (isBasal(animal.species) ? 0.65 + gene(animal, 7) * 0.9 : 1)
   const kmPerDay = traits
-    ? Math.min(speed * hours, Math.max(0, animal.energy) / traits.energyPerKm)
+    ? Math.min(speed * hours, Math.max(0, animal.energy) / movementCost)
     : speed * hours
   const activity = animal.gestation ? 0.5 : 1
   return { kmPerHour: speed * activity, kmPerDay: kmPerDay * activity }
@@ -1041,12 +1047,14 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     scavenging = undefined
   }
   const direct = target && distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) > target.radiusKm * 0.64
+  const escapeBudget = budget + (nearestBite ? traits.jumpRangeKm : 0)
   const escape = nearestBite && (!target || distanceKm(blob, target, PRIMORDIAL_RADIUS_KM) < 0.5)
-    ? destinationAt(blob, bearingTo(nearestBite, blob), Math.min(budget, perceptionKm), PRIMORDIAL_RADIUS_KM) : undefined
+    ? destinationAt(blob, bearingTo(nearestBite, blob), Math.min(escapeBudget, perceptionKm), PRIMORDIAL_RADIUS_KM) : undefined
   const destination = escape ?? (!nearestBite ? hunting?.target ?? scavenging?.body : undefined) ?? (direct ? target : undefined)
   let heading = destination ? bearingTo(blob, destination) : blob.heading + between(world, -0.55, 0.55)
   const foodDistance = hunting?.separation ?? scavenging?.separation
-  let travel = !nearestBite && foodDistance !== undefined ? Math.min(budget, foodDistance) : budget * (destination ? 1 : 0.58)
+  let travel = !nearestBite && foodDistance !== undefined ? Math.min(budget, foodDistance)
+    : (nearestBite ? escapeBudget : budget) * (destination ? 1 : 0.58)
   let point = destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM)
   if (center && !inTerritory(point)) {
     heading = bearingTo(blob, center)
@@ -1066,19 +1074,23 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
   const steps = Math.ceil(travel / 0.2)
   for (let step = 1; step <= steps; step++) {
     const sample = destinationAt(blob, heading, travel * step / steps, PRIMORDIAL_RADIUS_KM)
-    if (primordialTerrainHeight(sample.x, sample.y) <= SHORELINE) continue
+    if (primordialTerrainHeight(sample.x, sample.y) <= SHORELINE || traits.canWalk || traits.canFly) continue
     travel *= (step - 1) / steps
     point = travel ? destinationAt(blob, heading, travel, PRIMORDIAL_RADIUS_KM) : blob
     heading += Math.PI / 2
     break
   }
+  const movementCost = traits.canFly ? traits.flightEnergyPerKm
+    : primordialTerrainHeight(blob.x, blob.y) > SHORELINE ? traits.walkEnergyPerKm : traits.energyPerKm
   blob.heading = heading
   blob.x = point.x
   blob.y = point.y
+  blob.zone = primordialTerrainHeight(point.x, point.y) > SHORELINE ? 'island' : 'ocean'
   blob.traveledTodayKm = travel
   blob.traveledTotalKm += travel
   const temperature = world.climate.ocean.temperature
-  blob.energy -= travel * traits.energyPerKm + traits.maintenance * stats(blob).metabolism + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
+  blob.energy -= travel * movementCost + traits.maintenance * stats(blob).metabolism
+    + Math.max(0, Math.abs(temperature - 22) - 3) * 0.32
 
   const exposures = new Map<ElementId, number>()
   let intake = 0

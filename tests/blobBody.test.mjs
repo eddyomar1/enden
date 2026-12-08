@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildAnatomy } from '../.test-build/anatomy.js'
 import { blobTraits } from '../.test-build/blob.js'
-import { ancestralBlobBody, blobBodyPerformance, crossBlobBodies, maxBodyMuscles, maxBodySegments, mutateBlobBody } from '../.test-build/blobBody.js'
+import { ancestralBlobBody, appendageCapabilities, blobBodyPerformance, crossBlobBodies, maxBodyMuscles, maxBodySegments, mutateBlobBody } from '../.test-build/blobBody.js'
 import { individualSize } from '../.test-build/scale.js'
-import { addEntity, advanceWorld, createWorld, inheritFromSingle, setBodyMutation } from '../.test-build/world.js'
+import { addEntity, advanceWorld, createWorld, inheritFromSingle, mobility, setBodyMutation } from '../.test-build/world.js'
+import { primordialIslands } from '../.test-build/terrain.js'
 
 function assertConnected(body) {
   const known = new Set([null])
@@ -69,9 +70,53 @@ test('las mutaciones y cruces conservan cuerpos conectados y permiten ganar y pe
     assertConnected(donor)
     assert(Object.values(blobBodyPerformance(body)).every(Number.isFinite))
   }
-  assert.deepEqual([...operations].sort(), ['duplicate', 'move', 'muscle-add', 'muscle-remove', 'muscle-tune', 'remove', 'shape', 'split'])
+  assert.deepEqual([...operations].sort(), ['duplicate', 'move', 'muscle-add', 'muscle-remove', 'muscle-tune', 'remove', 'shape', 'specialize', 'split'])
   assert.equal(ancestralBlobBody.segments.length, 1)
   assert.equal(ancestralBlobBody.muscles.length, 1)
+})
+
+test('extremidades heredadas producen apoyo terrestre, alas, salto, aletas y aguijones visibles', () => {
+  const world = createWorld(42061, 'primordial')
+  const founder = world.entities[world.active[0]]
+  const segment = (id, yaw, pitch, membrane, support, point) => ({
+    id, parent: null, anchor: 0.55, length: 1, radius: 0.08, yaw, pitch, flexibility: 0.8,
+    membrane, support, point,
+  })
+  const limbs = [
+    segment('leg-left', -Math.PI / 2, -0.4, 0, 1, 0),
+    segment('leg-right', Math.PI / 2, -0.4, 0, 1, 0),
+    segment('wing-left', -Math.PI / 2, 0.4, 1, 0.7, 0),
+    segment('wing-right', Math.PI / 2, 0.4, 1, 0.7, 0),
+    segment('sting', 0, 0, 0, 1, 1),
+  ]
+  const body = { segments: [...ancestralBlobBody.segments, ...limbs], muscles: [
+    ...ancestralBlobBody.muscles,
+    ...limbs.map((part) => ({ id: 'muscle-' + part.id, segment: part.id, from: 0.2, to: 0.7,
+      side: 1, strength: 1, phase: 0 })),
+  ] }
+  assertConnected(body)
+  const capabilities = appendageCapabilities(body)
+  assert(capabilities.canWalk && capabilities.canFly && capabilities.jumpRangeKm > 0)
+  assert(capabilities.fins > 0 && capabilities.spikes > 0)
+  const equipped = { ...founder, ...primordialIslands[0], body, bodyPerformance: blobBodyPerformance(body) }
+  const control = { ...equipped, body: ancestralBlobBody, bodyPerformance: blobBodyPerformance(ancestralBlobBody) }
+  assert(mobility(world, equipped).kmPerDay > mobility(world, control).kmPerDay)
+  const legBody = { segments: body.segments.filter((part) => !part.id.startsWith('wing')),
+    muscles: body.muscles.filter((muscle) => !muscle.segment.startsWith('wing')) }
+  const walker = { ...equipped, body: legBody, bodyPerformance: blobBodyPerformance(legBody) }
+  assert(appendageCapabilities(legBody).canWalk && !appendageCapabilities(legBody).canFly)
+  assert(mobility(world, walker).kmPerDay > 0)
+  const walked = advanceWorld({ ...world, active: [walker.id], entities: { [walker.id]: walker } }, 1).entities[walker.id]
+  assert(walked.traveledTodayKm > 0 && walked.zone === 'island')
+  assert(blobTraits(equipped).biteCounterDamage > blobTraits(control).biteCounterDamage)
+  assert(blobTraits(equipped).biteEscapeChance > blobTraits(control).biteEscapeChance)
+  const anatomy = buildAnatomy(equipped, individualSize(world, equipped).lengthM * 100)
+  assert.equal(anatomy.membranes.length, 2)
+  assert(anatomy.bones.some((bone) => bone.name.includes('ala')))
+  assert(anatomy.bones.some((bone) => bone.name.includes('aguijón')))
+  const descendant = inheritFromSingle({ ...world, mutationRate: 0 }, equipped)
+  assert.deepEqual(descendant.body.segments, body.segments)
+  assert.deepEqual(appendageCapabilities(descendant.body), capabilities)
 })
 
 test('la rama sin mutaciones anatómicas conserva el cuerpo ancestral al reproducirse', () => {

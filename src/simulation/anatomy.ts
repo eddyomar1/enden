@@ -1,13 +1,14 @@
 import { phenotype } from './evolution.ts'
 import { gene, isBlob } from './world.ts'
 import { blobTailFraction, blobTraits } from './blob.ts'
-import { ancestralBlobBody, blobBodyExtent, interpolateBodyPoint, poseBlobBody } from './blobBody.ts'
+import { ancestralBlobBody, appendageRole, blobBodyExtent, interpolateBodyPoint, poseBlobBody } from './blobBody.ts'
 import type { Animal, BlobAnimal, Entity } from './world.ts'
 
 export type Point3 = { x: number; y: number; z: number }
 export type BoneRegion = 'head' | 'torso' | 'limbs' | 'tail'
 export type Bone = { id: string; name: string; region: BoneRegion; points: Point3[]; radius: number; loci: number[]; tissue?: 'joint' | 'ligament' | 'muscle'; skinRadius?: number; structure?: string }
 export type SkinSection = { center: Point3; breadth: number; height: number }
+export type Membrane = { points: Point3[]; kind: 'aleta' | 'ala' }
 export type AxialAnimal = Animal & { species: 'axial' }
 export type AnatomicalAnimal = AxialAnimal | BlobAnimal
 export type Anatomy = {
@@ -23,6 +24,7 @@ export type Anatomy = {
   muscles?: Bone[]
   footprint?: number
   skin: SkinSection[]
+  membranes?: Membrane[]
 }
 
 const point = (x: number, y = 0, z = 0): Point3 => ({ x, y, z })
@@ -58,15 +60,26 @@ function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy 
     { id: 'core', name: 'Hueso del torso', region: 'torso', points: [at(0), at(0.76, 0, height * 0.10)], radius, loci: [0, 1] },
   ]
   const connectors: Bone[] = []
+  const membranes: Membrane[] = []
   for (const part of posed.values()) {
     const { segment, start, end } = part
     const original = segment.id === 'rudder'
-    const label = original ? 'caudal' : segment.id
+    const role = appendageRole(segment)
+    const label = original ? 'caudal' : `${role} · ${segment.id}`
     const region = original || segment.parent === 'rudder' ? 'tail' : 'limbs'
     const thickness = tailLength * segment.radius
-    bones.push({ id: segment.id, name: original ? 'Hueso de la cola' : `Hueso · ${label}`, region,
+    bones.push({ id: segment.id, name: original ? 'Hueso de la cola' : `Hueso de ${label}`, region,
       points: [place(start), place(end)], radius: thickness * 0.55, skinRadius: thickness * 1.6,
       loci: [0, 1, 3], structure: segment.id })
+    if ((segment.membrane ?? 0) >= 0.25) {
+      const fan = tailLength * segment.length * segment.membrane! * 0.28
+      const side = segment.yaw < 0 ? -1 : 1
+      const lift = role === 'ala' ? fan * 0.45 : 0
+      membranes.push({ kind: role === 'ala' ? 'ala' : 'aleta', points: [
+        place(start), place(end), place({ ...end, y: end.y + side * fan, z: end.z + lift }),
+        place({ ...start, y: start.y + side * fan * 0.45, z: start.z + lift * 0.45 }),
+      ] })
+    }
     if (segment.flexibility <= 0) continue
     connectors.push({ id: original ? 'hinge' : 'joint-' + segment.id, name: `Articulación · ${label}`, region,
       points: [place({ ...start, z: start.z - thickness * 0.28 }), place({ ...start, z: start.z + thickness * 0.28 })],
@@ -103,7 +116,7 @@ function blobAnatomy(animal: BlobAnimal, length: number, pose: number): Anatomy 
   ]
   return { length, torsoLength, torsoWidth: width * 2, footprint: Math.max(length, extent.span * baseline),
     vertebrae: 0, ribs: 0, limbPairs: 0, color: `hsl(${148 + gene(animal, 2) * 32} 55% 64%)`,
-    bones, connectors, muscles, skin }
+    bones, connectors, muscles, skin, membranes }
 }
 
 export function buildAnatomy(animal: AnatomicalAnimal, length: number, pose = 0): Anatomy {
