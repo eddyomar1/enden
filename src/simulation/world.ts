@@ -69,6 +69,9 @@ export type Animal = Organism & {
   territoryCenter?: Point
   gestation?: { due: number; father: number; offspring: Birth[] }
   guardingMother?: number
+  cryptobiosis?: boolean
+  cryptobiosisSince?: number
+  cryptobiosisDays?: number
   bite?: BiteState
 }
 
@@ -155,7 +158,10 @@ export function gene(entity: Birth, position: number) {
 }
 
 export function ageOf(world: World, entity: Entity) {
-  return (entity.died ?? world.day) - entity.born
+  const elapsed = (entity.died ?? world.day) - entity.born
+  const dormantNow = entity.kind === 'fauna' && entity.cryptobiosisSince !== undefined
+    ? Math.max(0, (entity.died ?? world.day) - entity.cryptobiosisSince) : 0
+  return elapsed - (entity.kind === 'fauna' ? entity.cryptobiosisDays ?? 0 : 0) - dormantNow
 }
 
 export function seasonOf(day: number) {
@@ -192,6 +198,7 @@ function between(world: World, min: number, max: number) {
 }
 
 export function mobility(world: World, animal: Animal) {
+  if (animal.cryptobiosis) return { kmPerHour: 0, kmPerDay: 0 }
   if (animal.died !== null) return { kmPerHour: 0, kmPerDay: 0 }
   if (isBite(animal)) return biteMobility(animal, ageOf(world, animal), world.day)
   const definition = species[animal.species]
@@ -795,7 +802,8 @@ function feed(world: World, animal: Animal, animals: Animal[], plants: Plant[], 
 
 function readyToReproduce(world: World, entity: Entity) {
   const definition = species[entity.species]
-  return entity.died === null && ageOf(world, entity) >= definition.maturity
+  return entity.died === null && !(entity.kind === 'fauna' && entity.cryptobiosis)
+    && ageOf(world, entity) >= definition.maturity
     && world.day - entity.lastReproduced >= definition.breedingInterval
 }
 
@@ -1168,7 +1176,9 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
 }
 
 function recordBlobBirth(world: World, child: BlobAnimal) {
-  log(world, 'nacimiento', `Nació ${entityLabel(child)} por reproducción sexual.`, undefined, child.id)
+  log(world, 'nacimiento', child.cryptobiosis
+    ? `${entityLabel(child)} comenzó su criptobiosis tras la gestación.`
+    : `Nació ${entityLabel(child)} por reproducción sexual.`, undefined, child.id)
   if (child.bodyChange) {
     log(world, 'anatomía', `${entityLabel(child)} · ${bodyChangeLabels[child.bodyChange.kind]}.`, undefined, child.id)
   }
@@ -1187,6 +1197,10 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
     for (const birth of gestation.offspring) {
       const child = addEntity(world, 'blob', mother, birth) as BlobAnimal
       child.physiology = inheritTolerance(child.physiology, mother.physiology, father.physiology)
+      if (world.scenario === 'primordial') {
+        child.cryptobiosis = true
+        child.cryptobiosisSince = world.day
+      }
       recordBlobBirth(world, child)
     }
     delete mother.gestation
@@ -1196,14 +1210,22 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
     !blob.gestation && readyToReproduce(world, blob) && blob.energy >= blobTraits(blob).capacity * reserve
   for (const mother of blobs) {
     if (plannedPopulation >= blobPopulationLimit) break
-    if (mother.sex !== 'female' || !ready(mother, 0.64) || random(world) >= species.blob.fertility) continue
+    if (mother.sex !== 'female' || !ready(mother, 0.64)) continue
+    const nearbyBlobCorpses = Object.values(world.corpses).filter(({ id }) => {
+      const body = world.entities[id]
+      return isBlob(body) && body.died !== null
+        && distanceKm(mother, body, PRIMORDIAL_RADIUS_KM) < 500
+    }).length
+    const corpseTriggered = nearbyBlobCorpses >= 10
+    if (!corpseTriggered && random(world) >= species.blob.fertility) continue
     let father: BlobAnimal | undefined
-    let closest = 0.90
+    let closest = Infinity
+    const pairLimit = 0.90
     for (const candidate of blobs) {
       if (candidate.sex !== 'male' || !ready(candidate, 0.69)) continue
-      if (latitudeSeparationKm(mother, candidate, PRIMORDIAL_RADIUS_KM) >= closest) continue
+      if (latitudeSeparationKm(mother, candidate, PRIMORDIAL_RADIUS_KM) >= pairLimit) continue
       const separation = distanceKm(mother, candidate, PRIMORDIAL_RADIUS_KM)
-      if (separation >= closest) continue
+      if (separation >= pairLimit || separation >= closest) continue
       father = candidate
       closest = separation
     }
@@ -1259,6 +1281,7 @@ function advancePrimordial(world: World) {
   }
   for (const blob of blobs) {
     blob.driftedTodayKm = 0
+    if (blob.cryptobiosis) continue
     if (corpses.some(({ id, reservedBy }) => reservedBy === undefined
       && world.entities[id] && latitudeSeparationKm(blob, world.entities[id], PRIMORDIAL_RADIUS_KM) < 0.1
       && distanceKm(blob, world.entities[id], PRIMORDIAL_RADIUS_KM) < 0.1)) continue
@@ -1301,6 +1324,17 @@ function advancePrimordial(world: World) {
   }
   const adultBites = bites.filter((bite) => bite.died === null && bite.bite.stage === 'adult')
   for (const blob of blobs) {
+    if (blob.cryptobiosis) {
+      const hasTouchedFood = patches.some((patch) => patch.strength > 0 && !patch.refuge
+        && elements[patch.element].food > 0
+        && latitudeSeparationKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= patch.radiusKm
+        && distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) <= patch.radiusKm)
+      if (!hasTouchedFood) continue
+      blob.cryptobiosis = false
+      blob.cryptobiosisDays = (blob.cryptobiosisDays ?? 0) + Math.max(0, world.day - (blob.cryptobiosisSince ?? world.day))
+      delete blob.cryptobiosisSince
+      log(world, 'nacimiento', `${entityLabel(blob)} salió de la criptobiosis al tocar una zona de nutrientes.`, undefined, blob.id)
+    }
     const damage = polarColdDamage(blob, world.day, coldTolerance(individualMassKg(world, blob), true))
     blob.energy -= damage
     injure(blob, damage)
@@ -1317,13 +1351,13 @@ function advancePrimordial(world: World) {
   }
   for (let first = 0; first < blobs.length; first++) {
     const a = blobs[first]
-    if (a.energy <= 0) continue
+    if (a.cryptobiosis || a.energy <= 0) continue
     const band = Math.floor(a.y / bandHeight)
     const neighbors = [band - 1, band, band + 1].flatMap((key) => latitudeBands.get(key) ?? [])
       .filter((index) => index > first).sort((left, right) => left - right)
     for (const second of neighbors) {
       const b = blobs[second]
-      if (b.energy <= 0 || latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
+      if (b.cryptobiosis || b.energy <= 0 || latitudeSeparationKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22 || distanceKm(a, b, PRIMORDIAL_RADIUS_KM) > 0.22) continue
       const interaction = blobClash(a, b)
       const attackFromA = blobAttack(world, a, b)
       const attackFromB = blobAttack(world, b, a)
@@ -1340,6 +1374,7 @@ function advancePrimordial(world: World) {
   }
   for (const blob of blobs) {
     if (blob.died !== null) continue
+    if (blob.cryptobiosis) continue
     if (blob.energy <= 0 || blob.vitals?.health === 0) die(world, blob, blob.lastEncounter?.day === world.day && blob.lastEncounter.damage > 0 ? 'un choque con otro Blob' : 'agotamiento')
     else if (ageOf(world, blob) > species.blob.lifespan + Math.min(1, gene(blob, 0)) * 26) die(world, blob, 'vejez')
   }

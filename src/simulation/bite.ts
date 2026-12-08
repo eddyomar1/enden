@@ -175,7 +175,7 @@ function fly(world: World, bite: AdultBite, target: Point, blobs: BlobAnimal[]) 
   bite.bite.flightHours += flown / speed
   bite.energy -= flown / flightKmPerEnergy
   for (const blob of blobs) {
-    if (blob.died !== null || latitudeSeparationKm(origin, blob, PRIMORDIAL_RADIUS_KM) > flown + 0.22) continue
+    if (blob.died !== null || blob.cryptobiosis || latitudeSeparationKm(origin, blob, PRIMORDIAL_RADIUS_KM) > flown + 0.22) continue
     const { biteCounterChance, biteCounterDamage } = blobTraits(blob)
     const guarding = isGuardingGestation(world, blob)
     if (!guarding && (flown === 0 || biteCounterChance === 0)) continue
@@ -260,7 +260,7 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
     return reservedBy === undefined && entity.species === 'blob' ? [entity] : []
   })
   const target = nearest(bite, carcasses, senses(bite, 10).smell)
-    ?? nearest(bite, blobs.filter((blob) => blob.died === null && !occupied.has(blob.id)), senses(bite, 6).vision)
+    ?? nearest(bite, blobs.filter((blob) => blob.died === null && !blob.cryptobiosis && !occupied.has(blob.id)), senses(bite, 6).vision)
   if (!target) {
     const heading = bite.heading + (random(world) - 0.5) * 1.4
     fly(world, bite, destinationAt(bite, heading, 3, PRIMORDIAL_RADIUS_KM), blobs)
@@ -286,21 +286,22 @@ function hunt(world: World, bite: AdultBite, blobs: BlobAnimal[], occupied: Set<
   log(world, 'interacción', `${entityLabel(bite)} se adhirió a ${entityLabel(target)}.`, undefined, bite.id)
 }
 
-function canLayAt(point: Point, blobs: BlobAnimal[], bites: Bite[], separation: number) {
+function canLayAt(point: Point, blobs: BlobAnimal[], bites: Bite[], separation: number, bitSeparation = 100) {
   return blobs.every((blob) => blob.died !== null || distance(point, blob) >= separation)
-    && bites.every((bite) => bite.died !== null || bite.bite.stage !== 'larva' || distance(point, bite) >= 100)
+    && bites.every((bite) => bite.died !== null || bite.bite.stage !== 'larva' || distance(point, bite) >= bitSeparation)
 }
 
-function nearestNest(bite: AdultBite, blobs: BlobAnimal[], bites: Bite[], separation: number) {
-  if (canLayAt(bite, blobs, bites, separation)) return { x: bite.x, y: bite.y }
-  for (let ring = 1; ring <= 32; ring++) {
-    const radius = antipodeKm * ring / 32
-    for (let ray = 0; ray < 32; ray++) {
-      const angle = (ray + (ring % 2) / 2) * Math.PI / 16
-      const point = destinationAt(bite, angle, radius, PRIMORDIAL_RADIUS_KM)
-      if (canLayAt(point, blobs, bites, separation)) return point
-    }
+function nearestNest(bite: AdultBite, blobs: BlobAnimal[], bites: Bite[], separation: number, bitSeparation = 100) {
+  let nest: Point | undefined
+  let closest = Infinity
+  for (const point of coastalWaters) {
+    if (!canLayAt(point, blobs, bites, separation, bitSeparation)) continue
+    const candidateDistance = distance(bite, point)
+    if (candidateDistance >= closest) continue
+    nest = point
+    closest = candidateDistance
   }
+  return nest
 }
 
 function bestSpacedLarvaSite(origin: Point, blobs: BlobAnimal[], bites: Bite[]) {
@@ -312,17 +313,13 @@ function bestSpacedLarvaSite(origin: Point, blobs: BlobAnimal[], bites: Bite[]) 
   let bestOverallDistance = -Infinity
   const livingBlobs = blobs.filter((blob) => blob.died === null)
   const livingBits = bites.filter((other) => other.died === null && other.bite.stage === 'larva')
-  for (let ring = 1; ring <= 32; ring++) {
-    const radius = antipodeKm * ring / 32
-    for (let ray = 0; ray < 32; ray++) {
-      const point = destinationAt(origin, (ray + ring / 2) * Math.PI / 16, radius, PRIMORDIAL_RADIUS_KM)
-      const nearestBit = livingBits.reduce((closest, other) => Math.min(closest, distance(point, other)), antipodeKm)
-      if (nearestBit > bestOverallDistance) { bestOverallDistance = nearestBit; bestOverall = point }
-      const awayFromBlobs = livingBlobs.every((blob) => distance(point, blob) >= 100)
-      if (awayFromBlobs && nearestBit > fallbackDistance) { fallbackDistance = nearestBit; fallback = point }
-      if (awayFromBlobs && nearestBit >= 100) return point
-      if (awayFromBlobs && nearestBit > bestDistance) { bestDistance = nearestBit; best = point }
-    }
+  for (const point of coastalWaters) {
+    const nearestBit = livingBits.reduce((closest, other) => Math.min(closest, distance(point, other)), antipodeKm)
+    if (nearestBit > bestOverallDistance) { bestOverallDistance = nearestBit; bestOverall = point }
+    const awayFromBlobs = livingBlobs.every((blob) => distance(point, blob) >= 100)
+    if (awayFromBlobs && nearestBit > fallbackDistance) { fallbackDistance = nearestBit; fallback = point }
+    if (awayFromBlobs && nearestBit >= 100) return point
+    if (awayFromBlobs && nearestBit > bestDistance) { bestDistance = nearestBit; best = point }
   }
   return best ?? fallback ?? bestOverall ?? { x: origin.x, y: origin.y }
 }
@@ -358,6 +355,7 @@ function sampleCoastalWater(island: IslandShape) {
 
 const coastalSitesByIsland = primordialIslands.map(sampleCoastalWater)
 const coastalWaters = [...coastalSitesByIsland.flat(), ...equatorialArchipelago.islands.flatMap(sampleCoastalWater)]
+const isCoastalWater = (point: Point) => coastalWaters.some((coast) => distance(point, coast) < 0.01)
 
 function coldDamage(world: World, bite: Bite) {
   return polarColdDamage(bite, world.day, coldTolerance(individualMassKg(world, bite), false))
@@ -370,7 +368,8 @@ function layClutch(world: World, bite: AdultBite, mate: AdultBite, blobs: BlobAn
   for (let index = 0; index < count; index++) {
     const birth = inheritFromPair(world, bite, mate)
     const existingBits = [...bites, ...larvae]
-    const placement = index === 0 ? { x: bite.x, y: bite.y } : bestSpacedLarvaSite({ x: bite.x, y: bite.y }, blobs, existingBits)
+    const nest = bite.bite.nest ?? bite
+    const placement = index === 0 ? { x: nest.x, y: nest.y } : bestSpacedLarvaSite(nest, blobs, existingBits)
     const larva = addBite(world, placement, birth, larvalState(world, driftTo))
     larvae.push(larva)
   }
@@ -388,7 +387,7 @@ function layClutch(world: World, bite: AdultBite, mate: AdultBite, blobs: BlobAn
 
 export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
   const adults = bites.filter(isAdult)
-  const preyAbundance = blobs.filter((blob) => blob.died === null).length
+  const preyAbundance = blobs.filter((blob) => blob.died === null && !blob.cryptobiosis).length
   const attachmentChance = 0.08 * Math.min(1, Math.max(0.03, (preyAbundance / 110) ** 2))
   const byId = new Map(adults.map((bite) => [bite.id, bite]))
   const occupied = new Set<number>()
@@ -460,10 +459,18 @@ export function advanceBites(world: World, bites: Bite[], blobs: BlobAnimal[]) {
 
     const preferred = biteTraits(bite).nestDistanceKm
     const separation = bite.bite.nestSearchFailed ? preferred * fallbackNestFraction : preferred
-    if (bite.bite.nest && !canLayAt(bite.bite.nest, blobs, bites, separation)) delete bite.bite.nest
+    if (bite.bite.nest && (!isCoastalWater(bite.bite.nest) || !canLayAt(bite.bite.nest, blobs, bites, separation)))
+      delete bite.bite.nest
     if (!bite.bite.nest && world.day >= (bite.bite.nextNestSearch ?? 0)) {
       bite.bite.nest = nearestNest(bite, blobs, bites, separation)
-      if (!bite.bite.nest) bite.bite.nestSearchFailed = true
+      if (!bite.bite.nest) {
+        bite.bite.nest = nearestNest(bite, blobs, bites, separation * fallbackNestFraction)
+        bite.bite.nestSearchFailed = Boolean(bite.bite.nest)
+      }
+      if (!bite.bite.nest) {
+        bite.bite.nest = nearestNest(bite, blobs, bites, 0, 0)
+        bite.bite.nestSearchFailed = Boolean(bite.bite.nest)
+      }
       bite.bite.nextNestSearch = world.day + 4
     }
     if (!bite.bite.nest) continue

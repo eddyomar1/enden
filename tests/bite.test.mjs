@@ -4,7 +4,7 @@ import { advanceWorld, createWorld } from '../.test-build/world.js'
 import { biteTraits, maxClutchSize } from '../.test-build/bite.js'
 import { blobRegion, initialPatchAt, initialPatchMotion, patchRadiusKm, patchStrength, primordialPatches } from '../.test-build/blob.js'
 import { destinationAt, distanceKm } from '../.test-build/geography.js'
-import { PRIMORDIAL_RADIUS_KM, soupRegion } from '../.test-build/terrain.js'
+import { PRIMORDIAL_RADIUS_KM, primordialIslands, primordialTerrainHeight, SHORELINE, soupRegion } from '../.test-build/terrain.js'
 
 function isolate(world, individuals, corpses = {}, history = []) {
   return {
@@ -117,7 +117,7 @@ test('un Bite reserva cadáveres encontrados y su propio cadáver puede alimenta
   assert(ate.entities[hungry.id].physiology.tolerances.biteCorpse)
 })
 
-test('la puesta sexual tiene entre una y diez larvas a cien kilómetros o más de todos los Blobs vivos', () => {
+test('la puesta sexual deposita entre una y diez larvas en las costas de las islas', () => {
   const { world, blob, male, female } = founders()
   const nest = destinationAt(soupRegion, Math.PI, 120, PRIMORDIAL_RADIUS_KM)
   const host = { ...blob, x: soupRegion.x, y: soupRegion.y }
@@ -126,12 +126,13 @@ test('la puesta sexual tiene entre una y diez larvas a cien kilómetros o más d
   const sizes = new Set()
   const offspring = [world.rng, 2000, 4000, 6000, 8000, 10000].flatMap((rng) => {
     const start = isolate({ ...world, mutationRate: 1, rng }, [host, ...parents])
-    const next = advanceWorld(start, 1)
+    const next = advanceWorld(start, 12)
     const clutch = Object.values(next.entities).filter((entity) => entity.bite?.stage === 'larva')
     assert(clutch.length >= 1 && clutch.length <= maxClutchSize)
     sizes.add(clutch.length)
     for (const bit of clutch) {
-      assert(distanceKm(bit, next.entities[host.id], PRIMORDIAL_RADIUS_KM) >= 100)
+      assert(primordialTerrainHeight(bit.x, bit.y) <= SHORELINE)
+      assert(primordialIslands.some((island) => distanceKm(bit, island, PRIMORDIAL_RADIUS_KM) < 24))
       assert.deepEqual(bit.parents, [female.id, male.id])
       assert(bit.sex === 'male' || bit.sex === 'female')
       assert.deepEqual(bit.mutations, [[0, 1, 2], [0, 1, 2]])

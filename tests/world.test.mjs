@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  advanceWorld, compoundOf, createWorld as createScenario, introduce, mobility, offspringDispersalKm, plantReproductionBoost,
+  advanceWorld, ageOf, compoundOf, createWorld as createScenario, introduce, mobility, offspringDispersalKm, plantReproductionBoost,
   inheritFromSingle, setAllele, setClimate, setCrossing,
 } from '../.test-build/world.js'
 import { classicSpecies, species, speciesIds } from '../.test-build/species.js'
@@ -499,6 +499,44 @@ test('la gestación dura diez días y los progenitores pagan su coste al reprodu
     break
   }
   assert(checked)
+})
+
+test('diez cadáveres de Blob activan la reproducción y las crías esperan en criptobiosis hasta tocar nutrientes', () => {
+  const initial = createScenario(42061, 'primordial')
+  const founders = initial.active.map((id) => initial.entities[id]).filter((entity) => entity.species === 'blob')
+  const female = founders.find((entity) => entity.sex === 'female')
+  const male = founders.find((entity) => entity.sex === 'male')
+  const adults = [female, male].map((adult) => ({ ...adult, ...soupRegion, born: -100, lastReproduced: -100,
+    energy: blobTraits(adult).capacity * 2, territoryCenter: soupRegion }))
+  const [mother, father] = adults
+  const corpseEntities = Array.from({ length: 10 }, (_, index) => ({ ...mother, id: initial.nextId + index,
+    died: 0, born: -100, x: soupRegion.x, y: soupRegion.y }))
+  const corpses = Object.fromEntries(corpseEntities.map((body) => [body.id, { id: body.id, expires: 100, eaters: [] }]))
+  const world = { ...initial, nextId: initial.nextId + corpseEntities.length, active: adults.map(({ id }) => id),
+    entities: Object.fromEntries([...adults, ...corpseEntities].map((entity) => [entity.id, entity])), corpses }
+  const started = advanceWorld(world, 1)
+  assert(started.entities[mother.id].gestation, JSON.stringify({ sex: started.entities[mother.id].sex,
+    died: started.entities[mother.id].died, energy: started.entities[mother.id].energy,
+    active: started.active, scenario: started.scenario, corpses: Object.keys(started.corpses).length,
+    events: started.events.slice(-8) }))
+  assert.equal(started.entities[mother.id].gestation.due, 11)
+  const afterBirth = advanceWorld(started, 10)
+  const litter = Object.values(afterBirth.entities).filter((entity) => entity.parents?.[0] === mother.id)
+  assert(litter.length >= 2 && litter.length <= 8)
+  assert(litter.every((child) => child.cryptobiosis))
+  assert(litter.every((child) => afterBirth.entities[child.id].born === 11))
+  const child = litter[0]
+  const day = afterBirth.day + 1
+  const zone = { id: 999, x: child.x, y: child.y, initial: 100, remaining: 100, expires: day + 100,
+    radiusKm: 3, driftKmPerDay: 0, lastMovedDay: day }
+  const nutrientWorld = { ...afterBirth, active: [child.id],
+    entities: { ...afterBirth.entities, [child.id]: { ...child } },
+    nutrients: { ...afterBirth.nutrients, zones: [zone], nextId: 1000 } }
+  const awakenedWorld = advanceWorld(nutrientWorld, 1)
+  const awakened = awakenedWorld.entities[child.id]
+  assert.equal(awakened.cryptobiosis, false)
+  assert.equal(awakened.cryptobiosisSince, undefined)
+  assert.equal(ageOf(awakenedWorld, awakened), 0)
 })
 
 test('el contacto entre Blobs es inocuo por encima del 69 % y causa 15 de daño al menos fuerte en los demás casos', () => {

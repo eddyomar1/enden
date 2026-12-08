@@ -137,6 +137,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
       </div>
       <dl className="quick-facts">
         <div><dt>Edad</dt><dd>{ageOf(world, entity)} días</dd></div>
+        {blob && entity.cryptobiosis && <div><dt>Estado</dt><dd>Criptobiosis · se activa al tocar nutrientes</dd></div>}
         <div><dt>Generación</dt><dd>{entity.generation}</dd></div>
         <div><dt>Reproducción</dt><dd>{entity.kind === 'fauna' && entity.sex !== 'asexual' ? 'Sexual' : 'Asexual'}</dd></div>
         {cold !== null && <div><dt>Tolerancia al frío</dt><dd>{bite?.stage === 'larva' ? 'Inmune en fase larvaria' : `${distance.format(cold * 100)} % menos daño`}
@@ -471,7 +472,7 @@ export function Inspector({ world, selected, onSelect, onFocus, onFollow, onClos
           <div className={'specimen-visual ' + species[entity.species].habitat}>
             <Portrait entity={entity} lengthM={individualSize(world, entity).lengthM} />
             <span className="specimen-id">{entityLabel(entity)}</span>
-            <span className={entity.died === null ? 'specimen-status alive' : 'specimen-status'}><i />{entity.died === null ? 'Con vida' : corpse ? 'Cadáver' : 'Sin vida'}</span>
+            <span className={entity.died === null ? 'specimen-status alive' : 'specimen-status'}><i />{entity.died === null ? entity.kind === 'fauna' && entity.cryptobiosis ? 'Criptobiosis' : 'Con vida' : corpse ? 'Cadáver' : 'Sin vida'}</span>
           </div>
           <div className="specimen-title">
             <div>
