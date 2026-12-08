@@ -986,7 +986,7 @@ function findAquaticPrey(blob: BlobAnimal, prey: Bite[], inTerritory: (point: Po
   return target && { target, separation: closest }
 }
 
-type DailyPatch = Patch & { strength: number; nutrientId?: number }
+type DailyPatch = Patch & { strength: number; nutrientId?: number; growthZoneId?: number }
 type NutrientLookup = Map<number, NutrientZone>
 
 function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey: Bite[], guardedBodies: Entity[],
@@ -1088,8 +1088,9 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
     const patch = currentPatch(entry)
     if (!patch || patch.strength <= 0 || latitudeSeparationKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm
       || distanceKm(blob, patch, PRIMORDIAL_RADIUS_KM) > patch.radiusKm) continue
-    if (patch.nutrientId !== undefined && (insideNutrientZone === undefined || patch.nutrientId === blob.nutrientZoneId))
-      insideNutrientZone = patch.nutrientId
+    const growthZoneId = patch.growthZoneId ?? patch.nutrientId
+    if (growthZoneId !== undefined && (insideNutrientZone === undefined || growthZoneId === blob.nutrientZoneId))
+      insideNutrientZone = growthZoneId
     exposures.set(patch.element, Math.max(exposures.get(patch.element) ?? 0, patch.strength))
     const available = rationFrom(patch)
     if (available > intake) {
@@ -1255,13 +1256,13 @@ function advancePrimordial(world: World) {
     && (bite.bite.stage === 'larva' || isCoastalBite(bite, world.day)))
   const guardedBodies = corpses.flatMap(({ id, reservedBy }) => reservedBy === undefined ? [] : [world.entities[id]])
   const patches: DailyPatch[] = []
-  for (const patch of primordialPatches) {
+  for (const [index, patch] of primordialPatches.entries()) {
     const strength = patchStrength(patch, world.day)
     if (strength <= 0) continue
     const radiusKm = patchRadiusKm(patch, world.day)
     const position = initialPatchAt(patch, world.day, world.seed)
     const crowd = patch.refuge ? blobs.filter((blob) => distanceKm(blob, position, PRIMORDIAL_RADIUS_KM) <= radiusKm).length : 0
-    patches.push({ ...position, radiusKm, strength: strength / (1 + crowd / 24) })
+    patches.push({ ...position, radiusKm, strength: strength / (1 + crowd / 24), growthZoneId: -(index + 1) })
   }
   const hasNutrients = patches.some((patch) => !patch.refuge && elements[patch.element].food > 0)
   const nutrientLookup: NutrientLookup = new Map(world.nutrients.zones.map((zone) => [zone.id, zone]))

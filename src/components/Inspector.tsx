@@ -186,7 +186,7 @@ function Traits({ world, entity, onSelect }: { world: World; entity: Entity; onS
               ? `×${boost.multiplier} · ${boost.days} ${boost.days === 1 ? 'día' : 'días'}` : 'Inactivo'}</dd></div>
           </>
         )}
-        <div><dt>{form ? 'Masa ancestral de referencia' : 'Masa promedio adulta'}</dt><dd>{formatMass(average.massKg)}</dd></div>
+        <div><dt>{form ? 'Masa ancestral de referencia' : 'Masa adulta de referencia'}</dt><dd>{formatMass(average.massKg)}</dd></div>
         <div><dt>Masa estimada</dt><dd>{formatMass(size.massKg)}</dd></div>
         <div><dt>{form ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(average.lengthM)}</dd></div>
         <div><dt>Tamaño estimado</dt><dd>{formatLength(size.lengthM)}</dd></div>

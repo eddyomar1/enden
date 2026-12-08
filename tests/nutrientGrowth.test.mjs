@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blobTraits } from '../.test-build/blob.js'
+import { blobTraits, primordialPatches } from '../.test-build/blob.js'
 import { individualMassKg } from '../.test-build/scale.js'
 import { maxHealth } from '../.test-build/vitals.js'
 import { advanceWorld, createWorld, mobility } from '../.test-build/world.js'
@@ -34,4 +34,17 @@ test('15 días continuos en nutrientes aumentan volumen, capacidad y masa, pero 
   const outside = advanceWorld({ ...day15, nutrients: { zones: [], pending: [], nextId: 2 } }, 1).entities[id]
   assert.equal(outside.nutrientDays, 0)
   assert.equal(outside.nutrientGrowthCycles, 1)
+})
+
+test('los bancos iniciales también cuentan para el crecimiento tras quince días', () => {
+  const world = createWorld(42061, 'primordial')
+  const id = world.active.find((entry) => world.entities[entry].species === 'blob')
+  const bank = primordialPatches[1]
+  const blob = { ...world.entities[id], x: bank.x, y: bank.y, born: -100, energy: 80 }
+  const start = { ...world, active: [id], entities: { [id]: blob } }
+  const after = advanceWorld(start, 15).entities[id]
+  assert.equal(after.nutrientZoneId, -2)
+  assert.equal(after.nutrientGrowthCycles, 1)
+  assert(individualMassKg({ ...world, day: 15 }, after)
+    > individualMassKg({ ...world, day: 15 }, { ...after, nutrientGrowthCycles: 0 }))
 })

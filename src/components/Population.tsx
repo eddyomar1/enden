@@ -7,7 +7,7 @@ import { displayName, entityLabel, lineageName, sexLabels } from '../simulation/
 import type { Census, Reading, Sample, World } from '../simulation/world.ts'
 import { zoneIds, zones } from '../simulation/terrain.ts'
 import type { ZoneId } from '../simulation/terrain.ts'
-import { adultSize, formatLength, formatMass } from '../simulation/scale.ts'
+import { adultSize, formatLength, formatMass, individualMassKg } from '../simulation/scale.ts'
 import { percent } from './Inspector.tsx'
 import { corpseMeals, primordialPatches, soupEndDay, soupNutrients } from '../simulation/blob.ts'
 import { nutrientZoneRadius } from '../simulation/nutrients.ts'
@@ -186,6 +186,8 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
     if (isBite(entity) && entity.bite.stage === 'larva') larvae++
   }
   const survivingBanks = primordialPatches.filter(({ element, endDay }) => element === 'biofilm' && endDay !== undefined && sample.day < endDay)
+  const maxBlobMassKg = selectedSpecies === 'blob' && organisms.length
+    ? Math.max(...organisms.map((id) => individualMassKg(world, world.entities[id]))) : null
 
   function release(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -256,7 +258,7 @@ export function Populations({ world, selectedSpecies, onSpecies, inspect, introd
           <div className="panel-title"><UsersRound size={18} /><h2>{species[selectedSpecies].name}</h2></div>
         </div>
         <div className="data-content">
-          <dl className="quick-facts population-size"><div><dt>{isBasal(selectedSpecies) ? 'Masa ancestral de referencia' : 'Masa promedio adulta'}</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div><div><dt>{isBasal(selectedSpecies) ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
+          <dl className="quick-facts population-size"><div><dt>{isBasal(selectedSpecies) ? 'Masa ancestral de referencia' : 'Masa adulta de referencia'}</dt><dd>{formatMass(adultSize[selectedSpecies].massKg)}</dd></div>{maxBlobMassKg !== null && <div><dt>Mayor masa actual</dt><dd>{formatMass(maxBlobMassKg)}</dd></div>}<div><dt>{isBasal(selectedSpecies) ? 'Longitud ancestral de referencia' : 'Tamaño adulto promedio'}</dt><dd>{formatLength(adultSize[selectedSpecies].lengthM)}</dd></div></dl>
           <div className="panel-reading"><strong>{organisms.length}</strong><span>individuos vivos en {zone === 'all' ? 'todo el planeta' : zones[zone].name}</span></div>
           {selectedSpecies === 'bite' && <p className="field-hint">Bits (larvas) · {larvae} / Bites (adultos) · {organisms.length - larvae}</p>}
           {species[selectedSpecies].kind === 'fauna' && (

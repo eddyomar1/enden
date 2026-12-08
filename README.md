@@ -34,7 +34,9 @@ Cada zona admite como máximo 2000 puntos. Si una nueva reserva o una fusión su
 
 Los Blobs descuentan de la reserva lo que absorben y la zona se contrae conforme se consume. El biofilm también dificulta la adhesión de los Bites mientras la zona está activa. Una zona se dispersa como máximo a los 300 días de aparecer, con una reducción gradual en los últimos cien días. Puedes ver el saldo y el radio en **Poblaciones → Zonas de nutrientes por descomposición**, o localizarla desde **Ir a una región** en el globo.
 
-Un Blob que permanezca dentro de **la misma** zona de nutrientes durante 15 días consecutivos aumenta su masa corporal un 0,25 %. Cada nuevo bloque de 15 días repite el crecimiento sin límite. También aumentan su salud máxima, su salud actual, la capacidad y los puntos actuales de energía, así como su probabilidad de mutación al reproducirse. A cambio, disminuyen gradualmente su velocidad y el daño que inflige a otros seres. Cambiar de zona o salir de todas reinicia el conteo de días; el crecimiento adquirido permanece, pero no se hereda directamente.
+Un Blob que permanezca dentro de **la misma** zona de nutrientes, incluida una de las tres iniciales, durante 15 días consecutivos aumenta su masa corporal un 0,25 %. Cada nuevo bloque de 15 días repite el crecimiento sin límite. También aumentan su salud máxima, su salud actual, la capacidad y los puntos actuales de energía, así como su probabilidad de mutación al reproducirse. A cambio, disminuyen gradualmente su velocidad y el daño que inflige a otros seres. Cambiar de zona o salir de todas reinicia el conteo de días; el crecimiento adquirido permanece, pero no se hereda directamente.
+
+Los **18 g** del panel son la masa adulta de referencia de la especie, no un máximo. El panel de población muestra además la mayor masa actual de un Blob vivo; cada ficha individual muestra su masa estimada, que incluye la herencia, las mutaciones y el crecimiento adquirido.
 
 ### Evolución anatómica de los Blobs
 
