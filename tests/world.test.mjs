@@ -522,7 +522,7 @@ test('diez cadáveres de Blob activan la reproducción y las crías esperan en c
   assert.equal(started.entities[mother.id].gestation.due, 11)
   const afterBirth = advanceWorld(started, 10)
   const litter = Object.values(afterBirth.entities).filter((entity) => entity.parents?.[0] === mother.id)
-  assert(litter.length >= 2 && litter.length <= 8)
+  assert.equal(litter.length, 3)
   assert(litter.every((child) => child.cryptobiosis))
   assert(litter.every((child) => afterBirth.entities[child.id].born === 11))
   const child = litter[0]

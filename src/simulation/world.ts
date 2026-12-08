@@ -1230,7 +1230,7 @@ function reproduceBlobs(world: World, blobs: BlobAnimal[]) {
       closest = separation
     }
     if (!father) continue
-    const count = 2 + Math.floor(random(world) * 7)
+    const count = world.scenario === 'primordial' ? 3 : 2 + Math.floor(random(world) * 7)
     if (plannedPopulation + count > blobPopulationLimit) continue
     const mate = father
     const offspring = Array.from({ length: count }, () => inheritFromPair(world, mother, mate))
