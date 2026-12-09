@@ -6,10 +6,9 @@ import { PRIMORDIAL_RADIUS_KM, soupRegion } from './terrain.ts'
 import type { Point } from './terrain.ts'
 import type { BlobAnimal } from './world.ts'
 import { ancestralBlobBody, appendageCapabilities, blobBodyPerformance } from './blobBody.ts'
+import { primordialInitialConditions } from './initialConditions.ts'
 
 export type BlobMode = 'female' | 'male' | 'asexual'
-export const minBlobFounders = 500
-export const maxBlobFounders = 1500
 export const blobPopulationLimit = 1650
 export const breedingCosts: Record<BlobMode, number> = { female: 10, male: 40, asexual: 60 }
 export const soupEndDay = 100
@@ -152,7 +151,10 @@ export function createPhysiology(seed: number, id: number, founder = false): Phy
   const initial = (value: number): Tolerance => ({ value, days: 0, lastDay: null, lastDamage: 0 })
   return {
     seed: seed ^ Math.imul(id, 0x9e3779b1),
-    tolerances: founder ? { soup: initial(maxTolerance), biofilm: initial(70) } : {},
+    tolerances: founder ? {
+      soup: initial(primordialInitialConditions.blobs.tolerances.soup),
+      biofilm: initial(primordialInitialConditions.blobs.tolerances.biofilm),
+    } : {},
   }
 }
 

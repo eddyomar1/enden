@@ -7,6 +7,7 @@ import { equatorialArchipelago, islandTerrainHeight, PRIMORDIAL_RADIUS_KM, primo
 import type { IslandShape, Point } from './terrain.ts'
 import { coldTolerance, polarColdDamage } from './polar.ts'
 import { individualMassKg } from './scale.ts'
+import { primordialInitialConditions } from './initialConditions.ts'
 import { addEntity, ageOf, depositCorpseNutrients, die, entityLabel, founderGenome, gene, inheritFromPair, isBlob, isGuardingGestation, log, random } from './world.ts'
 import type { Animal, BlobAnimal, Entity, World } from './world.ts'
 
@@ -14,7 +15,6 @@ export const attachmentDays = 10
 export const feedingDays = 5
 export const maxClutchSize = 10
 export const coastalRestDays = 50
-const larvalMortality = 0.30
 export const bitColor = '#f3d686'
 
 type BiteActivity =
@@ -41,7 +41,6 @@ type AdultBite = Bite & { bite: Adult }
 const flightKmPerEnergy = 5
 const flightSpeed = species.bite.movement.kmPerHour
 const maximumClutchPopulation = 360
-const founderLarvae = 300
 export const fallbackNestFraction = 0.30
 const distance = (a: Point, b: Point) => distanceKm(a, b, PRIMORDIAL_RADIUS_KM)
 const antipodeKm = Math.PI * PRIMORDIAL_RADIUS_KM
@@ -60,7 +59,7 @@ function isAdult(entity: Entity): entity is AdultBite {
 
 export function biteTraits(bite: Bite) {
   return {
-    maturityDays: Math.round(species.bite.maturity + 30 * (gene(bite, 0) - 0.5)),
+    maturityDays: Math.round(primordialInitialConditions.bites.maturityDays + 30 * (gene(bite, 0) - 0.5)),
     nestDistanceKm: Math.max(100, 75 + 50 * gene(bite, 1)),
     flightHours: 6 + 16 * gene(bite, 2),
   }
@@ -90,10 +89,13 @@ function addBite(world: World, point: Point, birth: ReturnType<typeof founderGen
 
 function larvalState(world: World, driftTo: Point): BiteState {
   const roll = random(world)
-  return { stage: 'larva', driftTo, mortalityProgress: roll < larvalMortality ? roll / larvalMortality : undefined }
+  const mortalityChance = primordialInitialConditions.bites.larvalMortalityChance
+  return { stage: 'larva', driftTo, mortalityProgress: roll < mortalityChance ? roll / mortalityChance : undefined }
 }
 
 export function seedBites(world: World) {
+  const initial = primordialInitialConditions.bites
+  const founderLarvae = initial.initialLarvae
   const offsets = coastalSitesByIsland.map((sites) => Math.floor(random(world) * sites.length))
   const islandCount = coastalSitesByIsland.length
   for (let index = 0; index < founderLarvae; index++) {
@@ -102,12 +104,22 @@ export function seedBites(world: World) {
     const cohortSize = Math.ceil((founderLarvae - islandIndex) / islandCount)
     const cohortIndex = Math.floor(index / islandCount)
     const siteIndex = (offsets[islandIndex] + Math.floor(cohortIndex * sites.length / cohortSize)) % sites.length
-    const birth = founderGenome(world, 'bite')
-    birth.genome = [species.bite.baseline.slice(), species.bite.baseline.slice()]
+    const birth = founderGenome(world, 'bite', {
+      genomeBaseline: initial.genomeBaseline, genomeVariation: 0, vitalGenes: initial.vitalGenes,
+    })
     const larva = addBite(world, sites[siteIndex], birth, larvalState(world, { x: soupRegion.x, y: soupRegion.y }))
-    larva.sex = index % 2 === 0 ? 'female' : 'male'
+    larva.sex = random(world) < initial.femaleShare ? 'female' : 'male'
   }
-  log(world, 'ambiente', `${founderLarvae} Bits de primera generación aparecieron en las costas de las islas.`)
+  for (let index = 0; index < initial.initialAdults; index++) {
+    const sites = coastalSitesByIsland[index % islandCount]
+    const site = sites[Math.floor(random(world) * sites.length)]
+    const birth = founderGenome(world, 'bite', {
+      genomeBaseline: initial.genomeBaseline, genomeVariation: 0, vitalGenes: initial.vitalGenes,
+    })
+    const adult = addBite(world, site, birth, { stage: 'adult', maturedOn: 0, flightHours: 0, fed: false })
+    adult.sex = random(world) < initial.femaleShare ? 'female' : 'male'
+  }
+  log(world, 'ambiente', `${founderLarvae} Bits larvarios y ${initial.initialAdults} Bites adultos aparecieron en las costas de las islas.`)
 }
 
 function moveTowards(bite: Bite, target: Point, budget: number) {

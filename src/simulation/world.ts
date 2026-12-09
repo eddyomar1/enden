@@ -1,11 +1,11 @@
 import { detects, inheritVitals, initialVitals, injure, maxHealth, reactionFactor, senses, stats, updateVitals } from './vitals.ts'
-import type { VitalBody } from './vitals.ts'
+import type { VitalBody, VitalGenes } from './vitals.ts'
 import { isBasal, isFauna, scenarioSpecies, species, speciesIds } from './species.ts'
 import type { Chromosome, FaunaId, FloraId, GrazingDiet, HuntingDiet, Scenario, SpeciesId } from './species.ts'
 import { compatibilityAt, geneticDistance, localAdaptation, phenotype, reproductiveGroups } from './evolution.ts'
 import type { EvolvedSpecies, PendingSplit } from './evolution.ts'
 import { bearingTo, destinationAt, distanceKm, latitudeSeparationKm } from './geography.ts'
-import { blobClash, blobPopulationLimit, maxBlobFounders, minBlobFounders, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, initialPatchAt, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
+import { blobClash, blobPopulationLimit, blobTraits, breedingCosts, canAttack, clashDamage, corpseLifetime, corpseMeals, createPhysiology, elements, expose, inheritTolerance, initialPatchAt, isOpenBlobAllele, patchRadiusKm, patchStrength, primordialPatches, soupEndDay } from './blob.ts'
 import type { BlobEncounter, BlobMode, Corpse, ElementId, Patch, Physiology } from './blob.ts'
 import { ancestralBlobBody, blobBodyPerformance, bodyChangeLabels, crossBlobBodies, mutateBlobBody } from './blobBody.ts'
 import { advanceNutrientCycle, createNutrientCycle, nutrientZoneRadius, nutrientZoneStrength, recordDecomposition, spendNutrients } from './nutrients.ts'
@@ -18,6 +18,7 @@ import { clamp, crossing, crossingY, depthAt, foundingRegion, onCrossing, onLand
 import type { Habitat, Point, ZoneId } from './terrain.ts'
 import { coldTolerance, DAYS_PER_SEASON, polarColdDamage } from './polar.ts'
 import { individualMassKg } from './scale.ts'
+import { primordialInitialConditions } from './initialConditions.ts'
 
 export const DEFAULT_SEED = 42061
 export const SEASONS = ['Primavera', 'Verano', 'Otoño', 'Invierno'] as const
@@ -243,12 +244,17 @@ export function plantReproductionBoost(world: World, plant: Plant) {
   return { days, multiplier: days > 0 ? facilitatedFertilityMultiplier : 1 }
 }
 
-export function founderGenome(world: World, id: SpeciesId): Birth {
+export function founderGenome(world: World, id: SpeciesId, settings?: {
+  genomeBaseline?: readonly number[]; genomeVariation?: number; vitalGenes?: VitalGenes
+}): Birth {
+  const baseline = settings?.genomeBaseline ?? species[id].baseline
+  const variation = settings?.genomeVariation ?? 0.25
   function strand(): Chromosome {
-    return species[id].baseline.map((value) => clamp(value + between(world, -0.25, 0.25), 0.02, 0.98))
+    return baseline.map((value) => clamp(value + between(world, -variation, variation), 0.02, 0.98))
   }
   return {
     genome: [strand(), strand()], mutations: [[], []], parents: null, generation: 1,
+    ...(settings?.vitalGenes ? { vitalGenes: { ...settings.vitalGenes } } : {}),
     ...(id === 'blob' ? { body: ancestralBlobBody, bodyPerformance: blobBodyPerformance(ancestralBlobBody) } : {}),
   }
 }
@@ -475,16 +481,23 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
   }
   if (scenario === 'primordial') {
     const foodPatches = primordialPatches.filter((patch) => !patch.refuge && elements[patch.element].food > 0 && patchStrength(patch, 0) > 0)
-    const founderCount = minBlobFounders + Math.floor(random(world) * (maxBlobFounders - minBlobFounders + 1))
-    const femaleCount = Math.floor(founderCount / 2)
+    const initialBlobs = primordialInitialConditions.blobs
+    const founderCount = initialBlobs.count
+    const femaleCount = Math.round(founderCount * initialBlobs.femaleShare)
     let foundingIndex = 0
     for (const sex of ['female', 'male'] as const) {
       for (let index = 0; index < (sex === 'female' ? femaleCount : founderCount - femaleCount); index++) {
         const patch = foodPatches[foundingIndex++ % foodPatches.length]
         const point = destinationAt(patch, between(world, 0, Math.PI * 2), between(world, 0.14, 1.65), PRIMORDIAL_RADIUS_KM)
-        const founder = addEntity(world, 'blob', point, founderGenome(world, 'blob'), 8 + Math.floor(between(world, 0, 9))) as BlobAnimal
+        const age = initialBlobs.ageDays.min + Math.floor(random(world)
+          * (initialBlobs.ageDays.max - initialBlobs.ageDays.min + 1))
+        const founder = addEntity(world, 'blob', point, founderGenome(world, 'blob', {
+          genomeBaseline: initialBlobs.genomeBaseline, genomeVariation: initialBlobs.genomeVariation,
+          vitalGenes: initialBlobs.vitalGenes,
+        }), age) as BlobAnimal
         founder.sex = sex
-        founder.energy = between(world, 78, 96)
+        founder.energy = between(world, initialBlobs.energyPercent.min, initialBlobs.energyPercent.max)
+          * blobTraits(founder).capacity / 100
         founder.lastReproduced = -Math.floor(between(world, 8, 19))
       }
     }

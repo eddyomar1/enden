@@ -1,4 +1,5 @@
 import type { Habitat } from './terrain.ts'
+import { primordialInitialConditions } from './initialConditions.ts'
 
 export type BasalId = 'crawler' | 'swimmer' | 'axial'
 export type Scenario = 'primordial' | 'evolution' | 'classic'
@@ -115,7 +116,7 @@ export const species: Record<FaunaId, Fauna> & Record<FloraId, Flora> = {
     ],
   },
   bite: {
-    name: 'Bit / Bite', kind: 'fauna', habitat: 'sea', color: '#f0a67d', maturity: 200, lifespan: 160,
+    name: 'Bit / Bite', kind: 'fauna', habitat: 'sea', color: '#f0a67d', maturity: primordialInitialConditions.bites.maturityDays, lifespan: 160,
     movement: { kmPerHour: 3, hoursPerDay: 7 }, diet: { mode: 'carnivore', prey: ['blob'] },
     breedingInterval: 18, fertility: 1, baseline: [0.5, 0.5, 1 / 16], observedGene: 2,
     genes: ['Maduración larvaria', 'Distancia de puesta', 'Resistencia de vuelo'],
