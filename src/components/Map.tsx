@@ -2,6 +2,7 @@ import { FlaskConical, Layers, Minus, Plus, RotateCw, Ruler, Scan, Waves } from 
 import { useEffect, useRef, useState } from 'react'
 import type { PointerEvent, KeyboardEvent } from 'react'
 import { bearingTo, destinationAt, distanceKm } from '../simulation/geography.ts'
+import { simulationTickMs } from '../simulation/timing.ts'
 import { clamp, equatorialArchipelago, foundingRegion, longitudeDelta, PRIMORDIAL_AREA_KM2, PRIMORDIAL_RADIUS_KM, primordialIslands, WORLD_AREA_KM2, WORLD_HEIGHT, WORLD_WIDTH, wrapLongitude, zones } from '../simulation/terrain.ts'
 import type { Habitat, Point } from '../simulation/terrain.ts'
 import { habitatLabels, isBasal, scenarioSpecies, species } from '../simulation/species.ts'
@@ -207,7 +208,7 @@ export function EcosystemMap({ world, selected, onSelect, camera, autoRotate, on
       const groups = new Map<string, { position: Point; count: number }>()
       const cellWidth = width < 600 ? 78 : 53
       const cellHeight = width < 600 ? 66 : 45
-      const progress = reducedMotion ? 1 : Math.min(1, (now - time.current) / 275)
+      const progress = reducedMotion ? 1 : Math.min(1, (now - time.current) / simulationTickMs)
       const nextPositions = new Map<number, Point>()
       for (const { id, reservedBy } of Object.values(data.world.corpses)) {
         if (currentCamera.current.scale < clusterZoom && id !== data.selected) continue

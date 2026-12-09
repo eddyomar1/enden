@@ -17,6 +17,7 @@ import { applyUpdate } from './simulation/lab.ts'
 import type { Action, LabUpdate } from './simulation/lab.ts'
 import { hasAnatomy } from './simulation/anatomy.ts'
 import { nextLivingDescendant } from './simulation/lineage.ts'
+import { simulationTickMs } from './simulation/timing.ts'
 
 type Dialog = 'populations' | 'journal' | 'environment' | 'experiment' | 'guide' | 'reset' | 'anatomy'
 const dialogTitles: Record<Dialog, string> = {
@@ -120,7 +121,7 @@ export default function App() {
     if (!running) return
     const handle = window.setInterval(() => {
       if (pending.current === 0) dispatch({ type: 'advance', days: speed })
-    }, 650)
+    }, simulationTickMs)
     return () => window.clearInterval(handle)
   }, [running, speed])
 
