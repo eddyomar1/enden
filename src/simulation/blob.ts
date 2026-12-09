@@ -65,14 +65,18 @@ export function isOpenBlobAllele(species: string, locus: number) {
   return species === 'blob' && (locus === 0 || locus === 1 || locus === 4)
 }
 
-export function blobTraits(blob: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance' | 'generation'> & VitalBody & { nutrientGrowthCycles?: number }) {
+export function blobTraits(blob: Pick<BlobAnimal, 'genome' | 'body' | 'bodyPerformance' | 'generation'> & VitalBody & {
+  nutrientGrowthCycles?: number; growthMutations?: { locus: number; delta: number }[]
+}) {
   const { genome: [a, b], body = ancestralBlobBody, bodyPerformance, generation } = blob
-  const widthGene = a[0] / 2 + b[0] / 2
-  const tailGene = a[1] / 2 + b[1] / 2
+  const mutation = (locus: number) => (blob.growthMutations ?? [])
+    .filter((entry) => entry.locus === locus).reduce((sum, entry) => sum + entry.delta, 0)
+  const widthGene = a[0] / 2 + b[0] / 2 + mutation(0)
+  const tailGene = a[1] / 2 + b[1] / 2 + mutation(1)
   const scale = Math.max(1, widthGene, tailGene)
   const tail = (1 + tailGene / scale - widthGene / scale) / 2
   const torso = 1 - tail
-  const rawMuscle = (a[4] ?? 0) / 2 + (b[4] ?? 0) / 2
+  const rawMuscle = (a[4] ?? 0) / 2 + (b[4] ?? 0) / 2 + mutation(4)
   const muscle = Math.min(1, rawMuscle)
   const muscleGrowth = muscle + Math.log(Math.max(1, rawMuscle))
   const widthGrowth = Math.log(Math.max(1, widthGene))

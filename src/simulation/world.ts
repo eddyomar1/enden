@@ -25,9 +25,11 @@ export { DAYS_PER_SEASON } from './polar.ts'
 export const skeletalMutationFactor = 0.45
 
 type Pair = [Chromosome, Chromosome]
+type GrowthMutation = { locus: number; delta: number; day: number }
 type Birth = VitalBody & {
   genome: Pair
   mutations: [number[], number[]]
+  growthMutations?: GrowthMutation[]
   parents: [number] | [number, number] | null
   generation: number
   body?: BlobBody
@@ -156,7 +158,11 @@ export function displayName(world: World, entity: Entity) {
 }
 
 export function gene(entity: Birth, position: number) {
-  return entity.genome[0][position] / 2 + entity.genome[1][position] / 2
+  const inherited = 'species' in entity && entity.species === 'blob'
+    ? (entity.growthMutations ?? []).filter((mutation) => mutation.locus === position)
+      .reduce((total, mutation) => total + mutation.delta, 0)
+    : 0
+  return entity.genome[0][position] / 2 + entity.genome[1][position] / 2 + inherited
 }
 
 export function ageOf(world: World, entity: Entity) {
@@ -284,6 +290,7 @@ export function inheritFromPair(world: World, mother: Animal, father: Animal): B
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
     parents: [mother.id, father.id],
+    growthMutations: inheritGrowthMutations(world, mother, father),
     vitalGenes: inheritVitals(mother, father, Math.min(1, world.mutationRate
       * (isBlob(mother) ? blobTraits(mother).mutationFactor : 1)
       * (isBlob(father) ? blobTraits(father).mutationFactor : 1)), () => vitalRoll(world)),
@@ -300,10 +307,17 @@ export function inheritFromSingle(world: World, parent: Entity): Birth {
     genome: [firstStrand, secondStrand],
     mutations: [firstMutations, secondMutations],
     parents: [parent.id],
+    growthMutations: isBlob(parent) ? inheritGrowthMutations(world, parent) : undefined,
     vitalGenes: inheritVitals(parent, undefined, rate, () => vitalRoll(world)),
     generation: parent.generation + 1,
     ...inheritBlobBody(world, parent),
   }
+}
+
+function inheritGrowthMutations(world: World, ...parents: Animal[]) {
+  return parents.flatMap((parent) => isBlob(parent) ? (parent.growthMutations ?? [])
+    .filter(() => random(world) < 0.5)
+    .map((mutation) => ({ ...mutation })) : [])
 }
 
 function inheritBlobBody(world: World, parent: Entity, father?: Animal): Pick<Birth, 'body' | 'bodyChange' | 'bodyPerformance'> {
@@ -957,6 +971,7 @@ function findCorpse(world: World, blob: BlobAnimal, corpses: Corpse[], inTerrito
 }
 
 export function depositCorpseNutrients(world: World, body: Entity) {
+  if (random(world) >= 0.5) return undefined
   const points = isBlob(body) ? blobTraits(body).capacity : 50
   recordDecomposition(world.nutrients, body, world.day, points)
 }
@@ -1140,17 +1155,30 @@ function swimBlob(world: World, blob: BlobAnimal, corpses: Corpse[], aquaticPrey
       source = patch.nutrientId
     }
   }
-  blob.nutrientDays = insideNutrientZone !== undefined
+  const adultInZone = insideNutrientZone !== undefined && ageOf(world, blob) >= species.blob.maturity
+  blob.nutrientDays = adultInZone
     ? (insideNutrientZone === blob.nutrientZoneId ? blob.nutrientDays ?? 0 : 0) + 1 : 0
   blob.nutrientZoneId = insideNutrientZone
-  if (insideNutrientZone !== undefined && blob.nutrientDays % 15 === 0) {
+  if (adultInZone && blob.nutrientDays % 5 === 0) {
     const previousHealth = maxHealth(blob)
     blob.nutrientGrowthCycles = (blob.nutrientGrowthCycles ?? 0) + 1
+    let mutationLabel = ''
+    if (random(world) < 0.10) {
+      const loci = [0, 1, 2, 3, 4].filter((locus) => isOpenBlobAllele(blob.species, locus)
+        || gene(blob, locus) < 1)
+      if (loci.length) {
+        const locus = loci[Math.floor(random(world) * loci.length)]
+        const limit = isOpenBlobAllele(blob.species, locus) ? 0.05 : Math.min(0.05, 1 - gene(blob, locus))
+        const delta = between(world, 0, limit)
+        blob.growthMutations = [...(blob.growthMutations ?? []), { locus, delta, day: world.day }]
+        mutationLabel = ` y desarrolló una mutación heredable en ${species.blob.genes[locus]}`
+      }
+    }
     const grown = blobTraits(blob)
     blob.energy += grown.capacity - traits.capacity
     if (blob.vitals) blob.vitals = { ...blob.vitals, health: blob.vitals.health + maxHealth(blob) - previousHealth }
     traits = grown
-    log(world, 'ambiente', `${entityLabel(blob)} aumentó su masa corporal un 0,25 % tras 15 días en la misma zona de nutrientes.`, undefined, blob.id)
+    log(world, 'ambiente', `${entityLabel(blob)} aumentó un 0,25 % su tamaño, masa y energía máxima tras 5 días en la misma zona de nutrientes${mutationLabel}.`, undefined, blob.id)
   }
   for (const [element, strength] of exposures) blobContact(blob, element, world.day, strength)
   const absorption = 0.78 + gene(blob, 2) * 0.52

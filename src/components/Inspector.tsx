@@ -382,6 +382,12 @@ function Genotype({ world, entity, onSelect, onEdit }: {
         <details className="gene" key={name}>
           <summary><span>{name}</span><strong>{formatAllele(entity, locus, gene(entity, locus))}</strong></summary>
           <p>{definition.descriptions[locus]}</p>
+          {entity.kind === 'fauna' && entity.species === 'blob' && entity.growthMutations
+            ?.filter((mutation) => mutation.locus === locus).map((mutation, index) => (
+              <p className="field-hint" key={index}>Mutación heredable durante el crecimiento: +{muscleAllele(entity, locus)
+                ? pointFormat.format(mutation.delta * musclePointsPerAllele) + ' puntos'
+                : percent(mutation.delta)} · día {mutation.day}</p>
+            ))}
           <div className="gene-alleles">
             {entity.genome.map((strand, index) => (
               <div key={index}>
