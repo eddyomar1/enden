@@ -105,6 +105,8 @@ export type Census = Record<SpeciesId, Reading>
 export type Sample = { day: number; all: Census; zones: Record<ZoneId, Census>; lineages: Record<string, number> }
 
 export type World = {
+  /** Entity IDs pruned during the current worker update. */
+  removedEntityIds?: number[]
   vitalRng?: number
   seed: number
   scenario: Scenario
@@ -449,6 +451,7 @@ function colonyPosition(world: World, zone: 'valley' | 'island' | 'nacre', index
 
 export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution'): World {
   const world: World = {
+    removedEntityIds: [],
     seed, scenario, rng: seed >>> 0, day: 0, nextId: 1, nextEvent: 1, active: [], entities: {}, corpses: {}, nutrients: createNutrientCycle(),
     climate: fromZones((zone) => ({ rain: zones[zone].rain, temperature: zones[zone].temperature })),
     mutationRate: scenario === 'classic' ? 0.035 : 0.10, bodyMutationEnabled: true, nextBodyPart: 1,
@@ -515,6 +518,7 @@ export function createWorld(seed = DEFAULT_SEED, scenario: Scenario = 'evolution
 function copyWorld(world: World): World {
   return {
     ...world,
+    removedEntityIds: [],
     entities: { ...world.entities },
     corpses: { ...world.corpses },
     nutrients: { ...world.nutrients },
@@ -1408,7 +1412,8 @@ export function compactWorld(world: World) {
   const cutoff = world.day - eraDays
   if (cutoff < 0 || world.day % 20 !== 0) return
   const anchors = new Map<string, Entity>()
-  for (const entity of Object.values(world.entities)) {
+  for (const id in world.entities) {
+    const entity = world.entities[id]
     if (entity.died === null || entity.died > cutoff) continue
     const era = Math.floor(entity.born / eraDays)
     const key = `${era}:${entity.species}:${entity.kind === 'flora' ? 'asexual' : entity.sex}`
@@ -1419,8 +1424,12 @@ export function compactWorld(world: World) {
   }
   const keep = new Set([...world.active, ...Object.keys(world.corpses).map(Number),
     ...[...anchors.values()].map((entity) => entity.id)])
-  for (const entity of Object.values(world.entities)) {
-    if (entity.died !== null && entity.died <= cutoff && !keep.has(entity.id)) delete world.entities[entity.id]
+  for (const id in world.entities) {
+    const entity = world.entities[id]
+    if (entity.died !== null && entity.died <= cutoff && !keep.has(entity.id)) {
+      delete world.entities[entity.id]
+      world.removedEntityIds?.push(entity.id)
+    }
   }
   const relevantZones = new Set(world.nutrients.zones.map((zone) => zone.id))
   world.interventions = world.interventions.filter((event) => {

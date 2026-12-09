@@ -67,19 +67,24 @@ export type LabUpdate = {
 }
 
 export function updateFrom(lab: Lab, previous?: Lab): LabUpdate {
-  const { entities, history, ...world } = lab.world
+  const { entities, history, removedEntityIds = [], ...world } = lab.world
   const previousDay = previous?.world.day ?? -1
-  return {
+  const update = {
     world, entities: Object.values(entities).filter((entity) => previous?.world.entities[entity.id] !== entity),
     history: history.filter((sample) => sample.day >= previousDay),
-    oldest: history[0].day, removed: previous ? Object.keys(previous.world.entities).map(Number).filter((id) => !entities[id]) : [], replace: !previous,
+    oldest: history[0].day, removed: previous ? [...removedEntityIds] : [], replace: !previous,
     reference: lab.reference ? { history: lab.reference.history.slice(-1) } : null,
     forkDay: lab.forkDay, release: lab.release,
   }
+  // Pruned IDs are a one-update delta; retaining them would resend deletions on every tick.
+  lab.world.removedEntityIds = []
+  return update
 }
 
 export function applyUpdate(update: LabUpdate, previous: World | undefined): World {
-  const entities = update.replace ? {} : { ...previous?.entities }
+  // Keep the large retained-entity dictionary in place; only changed and removed records
+  // need work on the UI thread for each worker update.
+  const entities = update.replace ? {} : previous?.entities ?? {}
   for (const id of update.removed ?? []) delete entities[id]
   for (const entity of update.entities) entities[entity.id] = entity
   const firstIncoming = update.history[0]?.day ?? Infinity
