@@ -36,7 +36,7 @@ export type Patch = Point & { element: Exclude<ElementId, 'corpse' | 'biteCorpse
 export const primordialPatches: readonly Patch[] = [
   { ...soupRegion, element: 'soup', label: 'Sopa' },
   { x: 795, y: 380, radiusKm: 22, element: 'biofilm', label: 'Banco lejano oriental', endDay: 200 },
-  { x: 188, y: 164, radiusKm: 18, element: 'biofilm', label: 'Banco lejano occidental', endDay: 300 },
+  { x: 188, y: 164, radiusKm: 18, element: 'biofilm', label: 'Banco lejano occidental', endDay: 550 },
 ]
 
 function patchHash(seed: number, patch: Patch, salt: number) {
